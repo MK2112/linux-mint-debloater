@@ -43,7 +43,7 @@ Options for automated runs can be controlled from a `config.txt` file.<br>
 The lists for programs to be removed or installed are editable within the `debloat.sh` script itself.
 
 > [!WARNING]
-> Proceed with caution. This can cause issues. Do not run this blindly. Ensure you understand the configuration fully.
+> Proceed with caution. This can cause issues. Do not run this blindly.<br>Ensure you fully understand the configuration.
 
 Example:
 ```ini
@@ -74,9 +74,11 @@ options/services_to_disable=
 3. **Follow the prompts** (unless in auto mode). Firewall reset, SSH hardening, and reboot ask for confirmation in manual mode; package purges apply once selected.
 
 ## Tips
+
 - **First time?** Run with defaults and review each prompt.
 - **Automate everything:** Set `auto=true` for hands-off setup (great for VM or repeatable builds).
 - **SSH Hardening:** Double-confirmation prevents accidental lockout. Read the prompts carefully!
 
 ## Credits
+
 This project started as a hard fork of [aaron-dev-git/Linux-Mint-Debloater](https://github.com/aaron-dev-git/Linux-Mint-Debloater).
