@@ -1,33 +1,40 @@
 #!/bin/bash
-# Version: 1.0.5
+# Version: 1.0.6
 
 set -o pipefail
-
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
-CONFIG_FILE="$SCRIPT_DIR/config.txt"
-LOG_FILE="$SCRIPT_DIR/debloat.log"
-
-if [ "$(id -u)" -eq 0 ]; then
-    echo -e "\033[1;31m[ERROR]\033[0m Do Not Run This Script With sudo (e.g. 'sudo ./debloat.sh'). Run As Your Normal User: ./debloat.sh"
-    echo "The Script Uses sudo Internally Only Where Needed."
-    exit 1
-fi
-
-for dep in zenity timeshift ufw curl sudo; do
-    if ! command -v "$dep" >/dev/null 2>&1; then
-        echo -e "\033[1;31m[ERROR]\033[0m Required Dependency '$dep' Not Installed - Please Install, Then Re-Run This Script"
-        exit 1
-    fi
-done
 
 RED="\033[1;31m"
 GREEN="\033[1;32m"
 YELLOW="\033[1;33m"
 BLUE="\033[1;34m"
 CYAN="\033[1;36m"
+GREY="\033[1;30m"
 RESET="\033[0m"
 
 REPO_URL="https://raw.githubusercontent.com/MK2112/linux-mint-debloater/main/debloat.sh"
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
+CONFIG_FILE="$SCRIPT_DIR/config.txt"
+LOG_FILE="$SCRIPT_DIR/debloat.log"
+
+info()    { echo -e "${CYAN}[i]${RESET} $1"; }
+success() { echo -e "${GREEN}[+]${RESET} $1"; }
+warn()    { echo -e "${YELLOW}[~]${RESET} $1"; }
+error()   { echo -e "${RED}[!] $1${RESET}"; }
+
+if [ "$(id -u)" -eq 0 ]; then
+    echo ""
+    error "Do Not Run This Script With sudo."
+    echo -e "Run As Normal User Instead: ${GREEN}./debloat.sh${RESET}\n"
+    exit 1
+fi
+
+for dep in zenity timeshift ufw curl sudo; do
+    if ! command -v "$dep" >/dev/null 2>&1; then
+        echo -e "${RED}[!]${RESET} Required Dependency '$dep' Not Installed - Please Install And Re-Run This Script"
+        exit 1
+    fi
+done
 
 get_version() {
     grep '^# Version:' "$1" | head -n1 | awk '{print $3}'
@@ -43,11 +50,6 @@ is_true() {
     val="$(printf '%s' "$1" | tr -d '\r' | xargs 2>/dev/null | tr '[:upper:]' '[:lower:]')"
     [ "$val" = "true" ]
 }
-
-info()    { echo -e "${CYAN}[i] $1${RESET}"; }
-success() { echo -e "${GREEN}[+] $1${RESET}"; }
-warn()    { echo -e "${YELLOW}[~] $1${RESET}"; }
-error()   { echo -e "${RED}[-] $1${RESET}"; }
 
 LOCAL_VERSION=$(get_version "$0")
 REMOTE_VERSION=$(curl -fsSL "$REPO_URL" 2>/dev/null | grep '^# Version:' | head -n1 | awk '{print $3}')
@@ -94,23 +96,25 @@ if is_true "$auto_mode"; then
 	info "Using Settings From $CONFIG_FILE"
 	echo
 	create_snapshot=$(read_config "options/create_snapshot")
+    update_system=$(read_config "options/update_system")
 	debloat=$(read_config "options/debloat")
 	portable_use=$(read_config "options/portable_use")
+	tune_memory=$(read_config "options/tune_memory")
 	disable_flatpak=$(read_config "options/disable_flatpak")
 	optimize_boot=$(read_config "options/optimize_boot")
 	disable_online_accounts=$(read_config "options/disable_online_accounts")
 	disable_telemetry=$(read_config "options/disable_telemetry")
+	disable_update_ads=$(read_config "options/disable_update_ads")
 	configure_firewall=$(read_config "options/configure_firewall")
     harden_net=$(read_config "options/harden_net")
     harden_ssh=$(read_config "options/harden_ssh")
 	encrypt_dns=$(read_config "options/encrypt_dns")
-	update_system=$(read_config "options/update_system")
 	install_programs=$(read_config "options/install_programs")
 	reboot_system=$(read_config "options/reboot_system")
 	remove_duplicates_path=$(read_config "options/remove_duplicates_path")
     services_to_disable=$(read_config "options/services_to_disable")
 
-    for flg in create_snapshot debloat portable_use disable_flatpak optimize_boot disable_online_accounts disable_telemetry configure_firewall harden_net harden_ssh encrypt_dns update_system install_programs reboot_system remove_duplicates_path; do
+    for flg in create_snapshot debloat portable_use tune_memory disable_flatpak optimize_boot disable_online_accounts disable_telemetry disable_update_ads configure_firewall harden_net harden_ssh encrypt_dns update_system install_programs reboot_system remove_duplicates_path; do
         if is_true "${!flg}"; then
             printf -v "$flg" '%s' "true"
         else
@@ -125,26 +129,27 @@ else
 
     choices=$(zenity --list --checklist \
         --title="Linux Mint Debloater v$LOCAL_VERSION" \
-        --text="Select Which Operations To Perform:" \
-        --column="Run" --column="Operation" \
-        TRUE "Create Snapshot" \
-        TRUE "Debloat System" \
-        FALSE "Portable Use Optimization" \
-        FALSE "Disable Flatpak" \
-        TRUE "Optimize Boot Time" \
-        TRUE "Disable Online Accounts" \
-        TRUE "Disable Telemetry" \
-        TRUE "Configure Firewall" \
-        FALSE "Kernel-Level Network Hardening" \
-        FALSE "Harden SSH" \
-        TRUE "Encrypt DNS" \
-        TRUE "Update System" \
-        FALSE "Install Programs" \
-        FALSE "Clean PATH Duplicates" \
-        FALSE "Disable Services" \
-        FALSE "Reboot" \
+        --column="Run" --column="Operation" --column="Details" \
+        TRUE "Create Snapshot" "Timeshift backup (rollback point)" \
+        TRUE "Update System" "apt update + full upgrade" \
+        TRUE "Debloat System" "Purge listed apps + orphaned deps" \
+        FALSE "Portable Use Optimization" "TLP/powertop laptop power saving" \
+        FALSE "Tune Memory & Reduce Swappiness" "Keep apps in RAM (swappiness 15)" \
+        FALSE "Disable Flatpak" "Remove & wipe Flatpak (reversible)" \
+        TRUE "Optimize Boot Time" "1s GRUB menu, no splash" \
+        TRUE "Disable Online Accounts" "Remove GNOME account integration" \
+        TRUE "Disable Telemetry" "Firefox/Chromium/GNOME off" \
+        TRUE "Disable Update Ads" "Ubuntu ESM/apt/MOTD banners off" \
+        TRUE "Configure Firewall" "UFW deny incoming, allow outgoing" \
+        FALSE "Kernel-Level Network Hardening" "sysctl anti-spoof, SYN, redirects" \
+        FALSE "Harden SSH" "Keys only, port 22 to 2222" \
+        TRUE "Encrypt DNS" "DoT via systemd-resolved" \
+        FALSE "Install Programs" "Install custom tool list from config.txt" \
+        FALSE "Clean PATH Duplicates" "Deduplicate the contents of PATH via .bashrc" \
+        FALSE "Disable Services" "Disable services you named in config.txt" \
+        FALSE "Reboot" "Restart after operations conclude" \
         --separator="|" \
-        --height=520 --width=480)
+        --height=600 --width=620)
 
     if [ $? -ne 0 ]; then
         warn "User Cancelled - Exiting..."
@@ -154,10 +159,12 @@ else
     create_snapshot="false"
     debloat="false"
     portable_use="false"
+    tune_memory="false"
     disable_flatpak="false"
     optimize_boot="false"
     disable_online_accounts="false"
     disable_telemetry="false"
+    disable_update_ads="false"
     configure_firewall="false"
     harden_net="false"
     harden_ssh="false"
@@ -169,17 +176,19 @@ else
     services_to_disable=""
 
     [[ "$choices" == *"Create Snapshot"* ]]                && create_snapshot="true"
+    [[ "$choices" == *"Update System"* ]]                  && update_system="true"
     [[ "$choices" == *"Debloat System"* ]]                 && debloat="true"
     [[ "$choices" == *"Portable Use Optimization"* ]]      && portable_use="true"
+    [[ "$choices" == *"Tune Memory & Reduce Swappiness"* ]] && tune_memory="true"
     [[ "$choices" == *"Disable Flatpak"* ]]                && disable_flatpak="true"
     [[ "$choices" == *"Optimize Boot Time"* ]]             && optimize_boot="true"
     [[ "$choices" == *"Disable Online Accounts"* ]]        && disable_online_accounts="true"
     [[ "$choices" == *"Disable Telemetry"* ]]              && disable_telemetry="true"
+    [[ "$choices" == *"Disable Update Ads"* ]]             && disable_update_ads="true"
     [[ "$choices" == *"Configure Firewall"* ]]             && configure_firewall="true"
     [[ "$choices" == *"Kernel-Level Network Hardening"* ]] && harden_net="true"
     [[ "$choices" == *"Harden SSH"* ]]                     && harden_ssh="true"
     [[ "$choices" == *"Encrypt DNS"* ]]                    && encrypt_dns="true"
-    [[ "$choices" == *"Update System"* ]]                  && update_system="true"
     [[ "$choices" == *"Install Programs"* ]]               && install_programs="true"
     [[ "$choices" == *"Clean PATH Duplicates"* ]]          && remove_duplicates_path="true"
     [[ "$choices" == *"Disable Services"* ]]               && services_to_disable="$(zenity --entry --title="Disable Services" --text="Comma-separated service names (e.g. bluetooth,cups):" --entry-text="bluetooth,cups" 2>/dev/null)"
@@ -198,6 +207,13 @@ if [ "$create_snapshot" = "true" ]; then
 	fi
 else
 	warn "Skipped Snapshot Creation"
+fi
+
+# Update and Upgrade
+if [ "$update_system" = "true" ]; then
+    sudo apt update && sudo apt upgrade -y
+else
+    warn "Skipped System Update"
 fi
 
 if [ "$debloat" = "true" ]; then
@@ -352,6 +368,26 @@ else
 	warn "Skipped Optimization For Portability"
 fi
 
+# Tune Memory & Reduce Swappiness (Kernel default vm.swappiness=60, this reduces to 15)
+if [ "$tune_memory" = "true" ]; then
+    MEM_CONF="/etc/sysctl.d/99-memory-tuning.conf"
+    OLD_SWAPPINESS=$(cat /proc/sys/vm/swappiness 2>/dev/null)
+    sudo cp -n "$MEM_CONF" "$MEM_CONF.bak.$(date +%F-%H%M%S)" 2>/dev/null || true
+    cat <<EOF | sudo tee "$MEM_CONF" > /dev/null
+vm.swappiness=15
+EOF
+    sudo sysctl -p "$MEM_CONF" 2>&1 | tee -a "$LOG_FILE"
+    if [ "$(cat /proc/sys/vm/swappiness 2>/dev/null)" = "15" ]; then
+        success "Swappiness Set To 15 (Was: $OLD_SWAPPINESS, Applied Live And Persistent In $MEM_CONF)"
+    else
+        error "Failed To Apply vm.swappiness=15 - Review $MEM_CONF Manually"
+    fi
+    unset OLD_SWAPPINESS
+    success "Swappiness Tuning Done"
+else
+    warn "Skipped Memory & Swap Tuning"
+fi
+
 # Disable Flatpak
 if [ "$disable_flatpak" = "true" ]; then
 	sudo apt purge -y flatpak
@@ -472,7 +508,7 @@ if [ "$disable_telemetry" = "true" ]; then
 		set_tel_pref "$tb_user_js" 'datareporting.policy.dataSubmissionEnabled' 'user_pref("datareporting.policy.dataSubmissionEnabled", false);'
 		set_tel_pref "$tb_user_js" 'mail.shell.checkDefaultClient' 'user_pref("mail.shell.checkDefaultClient", false);'
 		set_tel_pref "$tb_user_js" 'mailnews.start_page.enabled' 'user_pref("mailnews.start_page.enabled", false);'
-		log "Thunderbird Telemetry Disabled In $_user_js"
+		log "Thunderbird Telemetry Disabled In $tb_user_js"
 	done < <(find "/home/${SUDO_USER:-$USER}/.thunderbird/" -maxdepth 1 -type d -name "*.default*" 2>/dev/null)
 	if [ "$tb_found" = "false" ]; then
     	warn "Thunderbird: No Profile Found - Not Installed Or Unused"
@@ -496,6 +532,54 @@ if [ "$disable_telemetry" = "true" ]; then
 	fi
 else
 	warn "Skipped Reporting And Telemetry"
+fi
+
+# Disable Update Ads (Ubuntu ESM/APT News/MOTD)
+if [ "$disable_update_ads" = "true" ]; then
+    ESM_HOOK_CONF="/etc/apt/apt.conf.d/20apt-esm-hook.conf"
+    MOTD_CONF="/etc/default/motd-news"
+
+    if command -v pro >/dev/null 2>&1; then
+        sudo pro config set apt_news=false 2>&1 | tee -a "$LOG_FILE" || warn "pro config set apt_news=false Failed"
+        success "APT CLI News Disabled Via 'pro config'"
+    else
+        info "'pro' (ubuntu-advantage-tools) Not Installed - Skipping Its APT News Toggle"
+    fi
+
+    if [ -f "$ESM_HOOK_CONF" ] && [ ! -L "$ESM_HOOK_CONF" ]; then
+        sudo cp -n "$ESM_HOOK_CONF" "$ESM_HOOK_CONF.bak" 2>/dev/null || true
+        sudo ln -sf /dev/null "$ESM_HOOK_CONF"
+        success "ESM Hook Config Neutralized ($ESM_HOOK_CONF -> /dev/null, Backup: $ESM_HOOK_CONF.bak)"
+    elif [ -L "$ESM_HOOK_CONF" ]; then
+        info "ESM Hook Config Already Neutralized"
+    else
+        info "ESM Hook Config Not Present - Skipping"
+    fi
+
+    if [ -f "$MOTD_CONF" ]; then
+        sudo cp -n "$MOTD_CONF" "$MOTD_CONF.bak" 2>/dev/null || true
+        sudo sed -i 's/^ENABLED=.*/ENABLED=0/' "$MOTD_CONF"
+        if grep -q '^ENABLED=0' "$MOTD_CONF"; then
+            success "MOTD News Updates Disabled (Backup: $MOTD_CONF.bak)"
+        else
+            error "Failed To Set ENABLED=0 In $MOTD_CONF - Check Manually"
+        fi
+    else
+        info "$MOTD_CONF Not Found - MOTD News Not Active (Likely Mint) - Skipping"
+    fi
+
+    for ad_svc in apt-news.service esm-cache.service motd-news.timer; do
+        if systemctl list-unit-files --no-legend 2>/dev/null | grep -q "$ad_svc"; then
+            sudo systemctl mask "$ad_svc" 2>&1 | tee -a "$LOG_FILE" || warn "Failed To Mask $ad_svc"
+            success "Masked $ad_svc"
+        else
+            info "$ad_svc Not Present - Skipping"
+        fi
+    done
+    unset ad_svc
+    success "Update Ads Disabled"
+else
+    warn "Skipped Disabling Update Ads"
 fi
 
 # Configure Firewall
@@ -693,13 +777,6 @@ EOF
     fi
 else
     warn "Skipped SSH Hardening"
-fi
-
-# Update
-if [ "$update_system" = "true" ]; then
-	sudo apt update && sudo apt upgrade -y
-else
-	warn "Skipped System Update"
 fi
 
 # Remove $PATH Duplicates

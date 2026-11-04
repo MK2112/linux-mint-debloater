@@ -23,10 +23,12 @@ You choose what should be done.
 - **Back up** your system (Timeshift snapshot)
 - **Debloat:** Removes unwanted pre-installed software (customizable)
 - **Optimize:** Improves performance, boot time, and configures for portable use
+- **Tune Memory & Reduce Swappiness:** Lowers `vm.swappiness` from a too high default (60) to 15
 - **Secure:** Updates, disables telemetry, and configures firewall
 - **Harden:** SSH and firewall hardening
 - **Encrypt:** DNS traffic encryption for IPv4 and IPv6
 - **Disable Online Accounts:** Disables GNOME Online Accounts and related integration
+- **Disable Update Ads:** Silences Ubuntu's ESM/apt "news" banners and MOTD ads
 - **Install:** Define a custom list of programs to be installed
 - **Automate:** Set `auto=true` in `config.txt` for unattended, fully automatic runs
 
@@ -49,17 +51,19 @@ Example:
 ```ini
 auto=false
 options/create_snapshot=false
+options/update_system=false
 options/debloat=false
 options/portable_use=false
+options/tune_memory=false
 options/disable_flatpak=false
 options/optimize_boot=false
 options/disable_online_accounts=false
 options/disable_telemetry=false
+options/disable_update_ads=false
 options/configure_firewall=false
 options/harden_net=false
 options/harden_ssh=false
 options/encrypt_dns=false
-options/update_system=false
 options/install_programs=false
 options/reboot_system=false
 options/remove_duplicates_path=false
