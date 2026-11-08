@@ -21,7 +21,7 @@ chmod +x debloat.sh
 You choose what should be done.
 
 - **Back up** your system (Timeshift snapshot)
-- **Debloat:** Removes unwanted pre-installed software (customizable)
+- **Debloat:** Removes unwanted pre-installed software
 - **Optimize:** Improves performance, boot time, and configures for portable use
 - **Tune Memory & Reduce Swappiness:** Lowers `vm.swappiness` from a too high default (60) to 15
 - **Secure:** Updates, disables telemetry, and configures firewall
@@ -34,7 +34,7 @@ You choose what should be done.
 
 ## Safety & UX
 
-- **Dependency Checks:** The script halts if `zenity`, `timeshift`, `ufw`, `curl`, or `sudo` are missing, so you never run into missing tool errors. These are installed by default on Mint, but just to make sure.
+- **Dependency Checks:** `sudo` is required. `zenity` is offered for install if missing. `timeshift`, `curl`, and `ufw` are optional.
 - **Run As User, Not Root:** Run `./debloat.sh` as your normal user (do NOT use `sudo ./debloat.sh`). `sudo` is used internally only for privileged steps, so desktop dialogs (`zenity`), settings (`gsettings`), and home-directory paths keep working.
 - **Double Confirmation:** SSH hardening and firewall reset prompt for confirmation in manual mode to prevent accidental lockouts. Reboot also confirms in manual mode.
 - **Backups Before Destructive Changes:** GRUB, systemd, UFW, SSH, Bluetooth, and DNS configs are backed up (`*.bak*`) before modification.

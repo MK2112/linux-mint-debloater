@@ -1,5 +1,5 @@
 #!/bin/bash
-# Version: 1.0.6
+# Version: 1.0.7
 
 set -o pipefail
 
@@ -8,7 +8,6 @@ GREEN="\033[1;32m"
 YELLOW="\033[1;33m"
 BLUE="\033[1;34m"
 CYAN="\033[1;36m"
-GREY="\033[1;30m"
 RESET="\033[0m"
 
 REPO_URL="https://raw.githubusercontent.com/MK2112/linux-mint-debloater/main/debloat.sh"
@@ -17,32 +16,16 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
 CONFIG_FILE="$SCRIPT_DIR/config.txt"
 LOG_FILE="$SCRIPT_DIR/debloat.log"
 
-info()    { echo -e "${CYAN}[i]${RESET} $1"; }
 success() { echo -e "${GREEN}[+]${RESET} $1"; }
 warn()    { echo -e "${YELLOW}[~]${RESET} $1"; }
 error()   { echo -e "${RED}[!] $1${RESET}"; }
-
-if [ "$(id -u)" -eq 0 ]; then
-    echo ""
-    error "Do Not Run This Script With sudo."
-    echo -e "Run As Normal User Instead: ${GREEN}./debloat.sh${RESET}\n"
-    exit 1
-fi
-
-for dep in zenity timeshift ufw curl sudo; do
-    if ! command -v "$dep" >/dev/null 2>&1; then
-        echo -e "${RED}[!]${RESET} Required Dependency '$dep' Not Installed - Please Install And Re-Run This Script"
-        exit 1
-    fi
-done
+log() {
+    local msg="$1"
+    echo -e "${CYAN}[$(date '+%Y-%m-%d %H:%M:%S')]${RESET} $msg" | tee -a "$LOG_FILE"
+}
 
 get_version() {
     grep '^# Version:' "$1" | head -n1 | awk '{print $3}'
-}
-
-log() {
-    local msg="$1"
-    echo "[$(date '+%Y-%m-%d %H:%M:%S')] $msg" | tee -a "$LOG_FILE"
 }
 
 is_true() {
@@ -51,49 +34,110 @@ is_true() {
     [ "$val" = "true" ]
 }
 
+read_config() {
+    grep "^$1=" "$CONFIG_FILE" 2>/dev/null | tail -n1 | cut -d'=' -f2- | tr -d '\r' | xargs 2>/dev/null
+}
+
+DISTRO_ID=""
+DISTRO_LIKE=""
+DESKTOP_DE=""
+
+detect_system() {
+    if [ -f /etc/os-release ]; then
+        # shellcheck disable=SC1091
+        . /etc/os-release
+        DISTRO_ID="$(printf '%s' "${ID:-}" | tr '[:upper:]' '[:lower:]')"
+        DISTRO_LIKE="$(printf '%s' "${ID_LIKE:-}" | tr '[:upper:]' '[:lower:]')"
+    fi
+    local raw_de="${XDG_CURRENT_DESKTOP:-${DESKTOP_SESSION:-}}"
+    raw_de="${raw_de%%:*}"
+    DESKTOP_DE="$(printf '%s' "$raw_de" | tr '[:upper:]' '[:lower:]')"
+}
+
+is_mint() {
+    [ "$DISTRO_ID" = "linuxmint" ] || [[ "$DISTRO_LIKE" == *"linuxmint"* ]]
+}
+
+if [ "$(id -u)" -eq 0 ]; then
+    echo ""
+    error "Do Not Run This Script With sudo."
+    echo -e "Run As Normal User Instead: ${GREEN}./debloat.sh${RESET}\n"
+    exit 1
+fi
+
+if ! command -v sudo >/dev/null 2>&1; then
+    echo ""
+    error "sudo Is Required But Not Installed"
+    exit 1
+fi
+
+if ! command -v zenity >/dev/null 2>&1; then
+    warn "zenity Not Installed - Needed For GUI Dialogs"
+    printf "Install zenity Now? [y/N]: "
+    read -r _zenity_reply
+    if printf '%s' "$_zenity_reply" | grep -qiE '^y(es)?$'; then
+        sudo apt-get update -qq && sudo apt-get install -y zenity
+    fi
+    unset _zenity_reply
+    if ! command -v zenity >/dev/null 2>&1; then
+        if is_true "$(read_config "auto")"; then
+            warn "zenity Is Missing. Auto Mode Will Skip GUI Dialogs"
+        else
+            echo ""
+            error "zenity Is Required For Manual Mode. Install It: sudo apt install zenity"
+            exit 1
+        fi
+    fi
+fi
+
+detect_system
+log "Detected System Distro=${DISTRO_ID:-unknown}, Desktop=${DESKTOP_DE:-unknown}"
+
 LOCAL_VERSION=$(get_version "$0")
-REMOTE_VERSION=$(curl -fsSL "$REPO_URL" 2>/dev/null | grep '^# Version:' | head -n1 | awk '{print $3}')
+REMOTE_VERSION=""
+if command -v curl >/dev/null 2>&1; then
+    REMOTE_VERSION=$(curl -fsSL "$REPO_URL" 2>/dev/null | grep '^# Version:' | head -n1 | awk '{print $3}')
+fi
 
 if [ -n "$REMOTE_VERSION" ] && [ "$(printf '%s\n' "$LOCAL_VERSION" "$REMOTE_VERSION" | sort -V | head -n1)" != "$REMOTE_VERSION" ]; then
     log "Update To $REMOTE_VERSION Available (You Have $LOCAL_VERSION)"
-    zenity --question --title="Update Available" --text="A New Version ($REMOTE_VERSION) Is Available.\nUpdate Now?" --no-wrap
-    if [ $? -eq 0 ]; then
-        TMP_UPDATE="$(mktemp /tmp/debloat-mint.sh.update.XXXXXX)"
-        if curl -fsSL "$REPO_URL" -o "$TMP_UPDATE"; then
-            # Check for update validity
-            if grep -q '^#!/bin/bash' "$TMP_UPDATE" && grep -q "^# Version: $REMOTE_VERSION" "$TMP_UPDATE"; then
-                cp "$0" "$0.bak"
-                mv "$TMP_UPDATE" "$0"
-                chmod +x "$0"
-                log "Script Updated To Version $REMOTE_VERSION. Please Re-Run"
-                zenity --info --title="Updated" --text="Script Updated To $REMOTE_VERSION. Please Re-Run The Script" --no-wrap
-                exit 0
+    if ! command -v zenity >/dev/null 2>&1; then
+        log "zenity Missing - Skipping Interactive Update Prompt"
+    else
+        zenity --question --title="Update Available" --text="A New Version ($REMOTE_VERSION) Is Available.\nUpdate Now?" --no-wrap
+        if [ $? -eq 0 ]; then
+            TMP_UPDATE="$(mktemp /tmp/debloat-mint.sh.update.XXXXXX)"
+            if curl -fsSL "$REPO_URL" -o "$TMP_UPDATE"; then
+                if grep -q '^#!/bin/bash' "$TMP_UPDATE" && grep -q "^# Version: $REMOTE_VERSION" "$TMP_UPDATE"; then
+                    cp "$0" "$0.bak"
+                    mv "$TMP_UPDATE" "$0"
+                    chmod +x "$0"
+                    log "Script Updated To Version $REMOTE_VERSION. Please Re-Run"
+                    zenity --info --title="Updated" --text="Script Updated To $REMOTE_VERSION. Please Re-Run The Script" --no-wrap
+                    exit 0
+                else
+                    log "Update Failed: Downloaded File Is Not A Valid Script"
+                    zenity --error --title="Update Failed" --text="Downloaded File Is Not A Valid Script" --no-wrap
+                    rm -f "$TMP_UPDATE"
+                fi
             else
-                log "Update Failed: Downloaded File Is Not A Valid Script"
-                zenity --error --title="Update Failed" --text="Downloaded File Is Not A Valid Script" --no-wrap
-                rm -f "$TMP_UPDATE"
+                log "Update Failed: Could Not Download New Version"
+                zenity --error --title="Update Failed" --text="Could Not Download New Version" --no-wrap
             fi
         else
-            log "Update Failed: Could Not Download New Version"
-            zenity --error --title="Update Failed" --text="Could Not Download New Version" --no-wrap
+            log "User Chose Not To Update"
         fi
-    else
-        log "User Chose Not To Update"
     fi
 fi
 
 
 
-read_config() {
-    grep "^$1=" "$CONFIG_FILE" 2>/dev/null | tail -n1 | cut -d'=' -f2- | tr -d '\r' | xargs 2>/dev/null
-}
-
 auto_mode=$(read_config "auto")
 
 if is_true "$auto_mode"; then
 	auto_mode="true"
-	success "Running In Auto Mode"
-	info "Using Settings From $CONFIG_FILE"
+	log "Running In Auto Mode"
+	log "Using Settings From $CONFIG_FILE"
 	echo
 	create_snapshot=$(read_config "options/create_snapshot")
     update_system=$(read_config "options/update_system")
@@ -123,8 +167,8 @@ if is_true "$auto_mode"; then
     done
     unset flg
 else
-	success "Running In Manual Mode"
-	info "Select Operations In The Dialog"
+	log "Running In Manual Mode"
+	log "Select Operations In The Dialog"
 	echo
 
     choices=$(zenity --list --checklist \
@@ -196,14 +240,18 @@ else
 fi
 
 if [ "$create_snapshot" = "true" ]; then
-	timestamp=$(date +"%Y-%m-%d %H:%M:%S")
-	sudo timeshift --create --comments "LM Primer ::System Snapshot:: $timestamp" --tags O
-
-	if [ $? -eq 0 ]; then
-	  	success "Timeshift Snapshot Created Successfully"
+	if ! command -v timeshift >/dev/null 2>&1; then
+		warn "timeshift Not Installed - Skipping Snapshot (Install: sudo apt install timeshift)"
 	else
-	  	error "Failed To Create Timeshift Snapshot"
-		exit 1
+		timestamp=$(date +"%Y-%m-%d %H:%M:%S")
+		sudo timeshift --create --comments "LM Primer ::System Snapshot:: $timestamp" --tags O
+
+		if [ $? -eq 0 ]; then
+		  	success "Timeshift Snapshot Created Successfully"
+		else
+		  	error "Failed To Create Timeshift Snapshot"
+			exit 1
+		fi
 	fi
 else
 	warn "Skipped Snapshot Creation"
@@ -220,8 +268,8 @@ if [ "$debloat" = "true" ]; then
     log "Starting Debloat Process"
     # Purging these programs
     # Delete from the list below if program should stay
-    programs=(
-        mintwelcome         # Welcome screen
+    # Packages available on Linux Mint, Ubuntu and Ubuntu flavours
+    programs_common=(
         redshift            # Screen Color adjustment tool for eye strain reduction
         libreoffice-core    # Core components of LibreOffice
         libreoffice-common  # Common files for LibreOffice
@@ -231,11 +279,9 @@ if [ "$debloat" = "true" ]; then
         seahorse            # GNOME frontend for GnuPG
         thunderbird         # Email and news client
         rhythmbox           # Music player
-        pix                 # Image viewer and browser
         simple-scan         # Scanning utility
         drawing             # Drawing application
         gnote               # Note-taking application
-        xreader             # Document viewer
         onboard             # On-screen keyboard
         celluloid           # Video player
         gnome-calendar      # Calendar application
@@ -245,7 +291,25 @@ if [ "$debloat" = "true" ]; then
         warpinator          # Tool for local network file sharing
     )
 
+    # Mint-only packages
+    programs_mint=(
+        mintwelcome         # Welcome screen
+        pix                 # Image viewer and browser
+        xreader             # Document viewer
+    )
+
+    programs=("${programs_common[@]}")
+    if is_mint; then
+        programs+=("${programs_mint[@]}")
+    else
+        log "Non-Mint System (${DISTRO_ID:-unknown}) - Skipping Mint-Only Packages: ${programs_mint[*]}"
+    fi
+
     for program in "${programs[@]}"; do
+        if ! apt-cache show "$program" >/dev/null 2>&1; then
+            log "Package $program Not Found In Apt Cache - Skipping"
+            continue
+        fi
         log "Purging Package: $program"
         sudo apt purge "$program" -y 2>&1 | tee -a "$LOG_FILE"
         if [ "${PIPESTATUS[0]}" -eq 0 ]; then
@@ -448,7 +512,7 @@ fi
 
 # Disable Online Accounts Integration
 if [ "$disable_online_accounts" = "true" ]; then
-    info "Disabling GNOME Online Accounts And Related Integration"
+    log "Disabling GNOME Online Accounts And Related Integration"
     # Remove gnome-online-accounts and related packages
     sudo apt purge -y gnome-online-accounts gnome-control-center-data
     # Remove autostart entry if present
@@ -543,7 +607,7 @@ if [ "$disable_update_ads" = "true" ]; then
         sudo pro config set apt_news=false 2>&1 | tee -a "$LOG_FILE" || warn "pro config set apt_news=false Failed"
         success "APT CLI News Disabled Via 'pro config'"
     else
-        info "'pro' (ubuntu-advantage-tools) Not Installed - Skipping Its APT News Toggle"
+        log "'pro' (ubuntu-advantage-tools) Not Installed - Skipping Its APT News Toggle"
     fi
 
     if [ -f "$ESM_HOOK_CONF" ] && [ ! -L "$ESM_HOOK_CONF" ]; then
@@ -551,9 +615,9 @@ if [ "$disable_update_ads" = "true" ]; then
         sudo ln -sf /dev/null "$ESM_HOOK_CONF"
         success "ESM Hook Config Neutralized ($ESM_HOOK_CONF -> /dev/null, Backup: $ESM_HOOK_CONF.bak)"
     elif [ -L "$ESM_HOOK_CONF" ]; then
-        info "ESM Hook Config Already Neutralized"
+        log "ESM Hook Config Already Neutralized"
     else
-        info "ESM Hook Config Not Present - Skipping"
+        log "ESM Hook Config Not Present - Skipping"
     fi
 
     if [ -f "$MOTD_CONF" ]; then
@@ -565,7 +629,7 @@ if [ "$disable_update_ads" = "true" ]; then
             error "Failed To Set ENABLED=0 In $MOTD_CONF - Check Manually"
         fi
     else
-        info "$MOTD_CONF Not Found - MOTD News Not Active (Likely Mint) - Skipping"
+        log "$MOTD_CONF Not Found - MOTD News Not Active (Likely Mint) - Skipping"
     fi
 
     for ad_svc in apt-news.service esm-cache.service motd-news.timer; do
@@ -573,7 +637,7 @@ if [ "$disable_update_ads" = "true" ]; then
             sudo systemctl mask "$ad_svc" 2>&1 | tee -a "$LOG_FILE" || warn "Failed To Mask $ad_svc"
             success "Masked $ad_svc"
         else
-            info "$ad_svc Not Present - Skipping"
+            log "$ad_svc Not Present - Skipping"
         fi
     done
     unset ad_svc
@@ -800,7 +864,7 @@ if [ "$remove_duplicates_path" = "true" ]; then
             echo '# debloat.sh: dedupe PATH (added automatically)'
             echo 'export PATH="$(printf "%s" "$PATH" | awk -v RS=: -v ORS=: "!seen[$0]++" | sed "s/:$//")"'
         } >> "$HOME/.bashrc"
-        info "Persisted PATH Dedupe To $HOME/.bashrc (Takes Effect On Next Login)"
+        log "Persisted PATH Dedupe To $HOME/.bashrc (Takes Effect On Next Login)"
     fi
     success "Removed Duplicate Entries From \$PATH"
 else
@@ -869,8 +933,8 @@ EOF
         error "systemd-resolved Is Not Running - DNS Change May Be Incomplete. Restore With: sudo rm /etc/systemd/resolved.conf.d/99-encrypted-dns.conf && sudo systemctl restart systemd-resolved"
     else
         success "Successfully Configured DNS-Over-TLS (Drop-In: /etc/systemd/resolved.conf.d/99-encrypted-dns.conf)"
-        info "Verify Your DNS Provider By Visiting https://ipleak.net/"
-        info "To Revert: sudo rm /etc/systemd/resolved.conf.d/99-encrypted-dns.conf && sudo systemctl restart systemd-resolved"
+        log "Verify Your DNS Provider By Visiting https://ipleak.net/"
+        log "To Revert: sudo rm /etc/systemd/resolved.conf.d/99-encrypted-dns.conf && sudo systemctl restart systemd-resolved"
     fi
 
 else
@@ -930,7 +994,7 @@ if [ "$reboot_system" = "true" ]; then
         fi
     fi
     if [ "$commence_reboot" = "true" ]; then
-        info "Rebooting..."
+        log "Rebooting..."
         sudo reboot
     fi
     unset commence_reboot
