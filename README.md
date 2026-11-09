@@ -45,7 +45,7 @@ Options for automated runs can be controlled from a `config.txt` file.<br>
 The lists for programs to be removed or installed are editable within the `debloat.sh` script itself.
 
 > [!WARNING]
-> Proceed with caution. This can cause issues. Do not run this blindly.<br>Ensure you fully understand the configuration.
+> Proceed with caution and do not run this blindly.<br>Ensure you fully understand the configuration.
 
 Example:
 ```ini
