@@ -1,7 +1,10 @@
+# Ubuntu/Linux Mint Configuration
+
 auto=false
 options/create_snapshot=false
 options/update_system=false
 options/debloat=false
+options/remove_snap=false
 options/portable_use=false
 options/tune_memory=false
 options/disable_flatpak=false
@@ -14,6 +17,18 @@ options/harden_net=false
 options/harden_ssh=false
 options/encrypt_dns=false
 options/install_programs=false
+options/reclaim_disk=false
 options/reboot_system=false
 options/remove_duplicates_path=false
-options/services_to_disable=bluetooth,cups
+options/services_to_disable=
+
+# These packages get purged when selecting the "Debloat System" menu option (space-separated, empty disables the purge)
+debloat/packages_common=redshift libreoffice-core libreoffice-common transmission-gtk hexchat baobab seahorse thunderbird rhythmbox simple-scan drawing gnote onboard celluloid gnome-calendar gnome-contacts gnome-logs gnome-power-manager warpinator
+debloat/packages_mint=mintwelcome pix xreader
+
+# These programs get installed when selecting the "Install Programs" menu option: Name=command, separated by ';'
+install/tools=GParted=apt install -y gparted;Htop=apt install -y htop;Screenfetch=apt install -y screenfetch;Git=apt install -y git;Git-LFS=apt install -y git-lfs;VLC=apt install -y vlc;Flameshot=apt install -y flameshot;PDFArranger=apt install -y pdfarranger;OneDrive=apt install -y onedrive;OBS=apt install -y obs-studio;Audacity=apt install -y audacity;Brasero=apt install -y brasero;Kid3=apt install -y kid3;Pinta=apt install -y pinta;Remmina=apt install -y remmina;NumLockX=apt install -y numlockx
+
+# Encrypt DNS: quad9, cloudflare, adguard or nextdns (NextDNS needs its profile ID)
+dns/provider=quad9
+dns/nextdns_id=

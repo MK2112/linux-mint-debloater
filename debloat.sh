@@ -1,5 +1,5 @@
 #!/bin/bash
-# Version: 1.0.7
+# Version: 1.0.8
 
 set -o pipefail
 
@@ -140,8 +140,9 @@ if is_true "$auto_mode"; then
 	log "Using Settings From $CONFIG_FILE"
 	echo
 	create_snapshot=$(read_config "options/create_snapshot")
-    update_system=$(read_config "options/update_system")
+	update_system=$(read_config "options/update_system")
 	debloat=$(read_config "options/debloat")
+	remove_snap=$(read_config "options/remove_snap")
 	portable_use=$(read_config "options/portable_use")
 	tune_memory=$(read_config "options/tune_memory")
 	disable_flatpak=$(read_config "options/disable_flatpak")
@@ -150,15 +151,16 @@ if is_true "$auto_mode"; then
 	disable_telemetry=$(read_config "options/disable_telemetry")
 	disable_update_ads=$(read_config "options/disable_update_ads")
 	configure_firewall=$(read_config "options/configure_firewall")
-    harden_net=$(read_config "options/harden_net")
-    harden_ssh=$(read_config "options/harden_ssh")
+	harden_net=$(read_config "options/harden_net")
+	harden_ssh=$(read_config "options/harden_ssh")
 	encrypt_dns=$(read_config "options/encrypt_dns")
 	install_programs=$(read_config "options/install_programs")
+	reclaim_disk=$(read_config "options/reclaim_disk")
 	reboot_system=$(read_config "options/reboot_system")
 	remove_duplicates_path=$(read_config "options/remove_duplicates_path")
-    services_to_disable=$(read_config "options/services_to_disable")
+	services_to_disable=$(read_config "options/services_to_disable")
 
-    for flg in create_snapshot debloat portable_use tune_memory disable_flatpak optimize_boot disable_online_accounts disable_telemetry disable_update_ads configure_firewall harden_net harden_ssh encrypt_dns update_system install_programs reboot_system remove_duplicates_path; do
+    for flg in create_snapshot debloat remove_snap portable_use tune_memory disable_flatpak optimize_boot disable_online_accounts disable_telemetry disable_update_ads configure_firewall harden_net harden_ssh encrypt_dns update_system install_programs reclaim_disk reboot_system remove_duplicates_path; do
         if is_true "${!flg}"; then
             printf -v "$flg" '%s' "true"
         else
@@ -171,24 +173,27 @@ else
 	log "Select Operations In The Dialog"
 	echo
 
+    services_default=$(read_config "options/services_to_disable")
     choices=$(zenity --list --checklist \
         --title="Linux Mint Debloater v$LOCAL_VERSION" \
         --column="Run" --column="Operation" --column="Details" \
         TRUE "Create Snapshot" "Timeshift backup (rollback point)" \
         TRUE "Update System" "apt update + full upgrade" \
         TRUE "Debloat System" "Purge listed apps + orphaned deps" \
+        FALSE "Remove Snap Packages" "Ubuntu: purge snapd + all snaps" \
         FALSE "Portable Use Optimization" "TLP/powertop laptop power saving" \
         FALSE "Tune Memory & Reduce Swappiness" "Keep apps in RAM (swappiness 15)" \
         FALSE "Disable Flatpak" "Remove & wipe Flatpak (reversible)" \
         TRUE "Optimize Boot Time" "1s GRUB menu, no splash" \
         TRUE "Disable Online Accounts" "Remove GNOME account integration" \
-        TRUE "Disable Telemetry" "Firefox/Chromium/GNOME off" \
+        TRUE "Disable Telemetry" "Firefox/Chromium/system reporters off" \
         TRUE "Disable Update Ads" "Ubuntu ESM/apt/MOTD banners off" \
         TRUE "Configure Firewall" "UFW deny incoming, allow outgoing" \
         FALSE "Kernel-Level Network Hardening" "sysctl anti-spoof, SYN, redirects" \
         FALSE "Harden SSH" "Keys only, port 22 to 2222" \
         TRUE "Encrypt DNS" "DoT via systemd-resolved" \
         FALSE "Install Programs" "Install custom tool list from config.txt" \
+        FALSE "Reclaim Disk Space" "Journal cap, old kernels, caches, Flatpak" \
         FALSE "Clean PATH Duplicates" "Deduplicate the contents of PATH via .bashrc" \
         FALSE "Disable Services" "Disable services you named in config.txt" \
         FALSE "Reboot" "Restart after operations conclude" \
@@ -202,6 +207,7 @@ else
 
     create_snapshot="false"
     debloat="false"
+    remove_snap="false"
     portable_use="false"
     tune_memory="false"
     disable_flatpak="false"
@@ -215,28 +221,32 @@ else
     encrypt_dns="false"
     update_system="false"
     install_programs="false"
+    reclaim_disk="false"
     remove_duplicates_path="false"
     reboot_system="false"
     services_to_disable=""
 
-    [[ "$choices" == *"Create Snapshot"* ]]                && create_snapshot="true"
-    [[ "$choices" == *"Update System"* ]]                  && update_system="true"
-    [[ "$choices" == *"Debloat System"* ]]                 && debloat="true"
-    [[ "$choices" == *"Portable Use Optimization"* ]]      && portable_use="true"
+    [[ "$choices" == *"Create Snapshot"* ]]                 && create_snapshot="true"
+    [[ "$choices" == *"Update System"* ]]                   && update_system="true"
+    [[ "$choices" == *"Debloat System"* ]]                  && debloat="true"
+    [[ "$choices" == *"Remove Snap Packages"* ]]            && remove_snap="true"
+    [[ "$choices" == *"Portable Use Optimization"* ]]       && portable_use="true"
     [[ "$choices" == *"Tune Memory & Reduce Swappiness"* ]] && tune_memory="true"
-    [[ "$choices" == *"Disable Flatpak"* ]]                && disable_flatpak="true"
-    [[ "$choices" == *"Optimize Boot Time"* ]]             && optimize_boot="true"
-    [[ "$choices" == *"Disable Online Accounts"* ]]        && disable_online_accounts="true"
-    [[ "$choices" == *"Disable Telemetry"* ]]              && disable_telemetry="true"
-    [[ "$choices" == *"Disable Update Ads"* ]]             && disable_update_ads="true"
-    [[ "$choices" == *"Configure Firewall"* ]]             && configure_firewall="true"
-    [[ "$choices" == *"Kernel-Level Network Hardening"* ]] && harden_net="true"
-    [[ "$choices" == *"Harden SSH"* ]]                     && harden_ssh="true"
-    [[ "$choices" == *"Encrypt DNS"* ]]                    && encrypt_dns="true"
-    [[ "$choices" == *"Install Programs"* ]]               && install_programs="true"
-    [[ "$choices" == *"Clean PATH Duplicates"* ]]          && remove_duplicates_path="true"
-    [[ "$choices" == *"Disable Services"* ]]               && services_to_disable="$(zenity --entry --title="Disable Services" --text="Comma-separated service names (e.g. bluetooth,cups):" --entry-text="bluetooth,cups" 2>/dev/null)"
-    [[ "$choices" == *"Reboot"* ]]                         && reboot_system="true"
+    [[ "$choices" == *"Disable Flatpak"* ]]                 && disable_flatpak="true"
+    [[ "$choices" == *"Optimize Boot Time"* ]]              && optimize_boot="true"
+    [[ "$choices" == *"Disable Online Accounts"* ]]         && disable_online_accounts="true"
+    [[ "$choices" == *"Disable Telemetry"* ]]               && disable_telemetry="true"
+    [[ "$choices" == *"Disable Update Ads"* ]]              && disable_update_ads="true"
+    [[ "$choices" == *"Configure Firewall"* ]]              && configure_firewall="true"
+    [[ "$choices" == *"Kernel-Level Network Hardening"* ]]  && harden_net="true"
+    [[ "$choices" == *"Harden SSH"* ]]                      && harden_ssh="true"
+    [[ "$choices" == *"Encrypt DNS"* ]]                     && encrypt_dns="true"
+    [[ "$choices" == *"Install Programs"* ]]                && install_programs="true"
+    [[ "$choices" == *"Reclaim Disk Space"* ]]              && reclaim_disk="true"
+    [[ "$choices" == *"Clean PATH Duplicates"* ]]           && remove_duplicates_path="true"
+    [[ "$choices" == *"Disable Services"* ]]                && services_to_disable="$(zenity --entry --title="Disable Services" --text="Comma-separated service names (e.g. bluetooth,cups):" --entry-text="$services_default" 2>/dev/null)"
+    [[ "$choices" == *"Reboot"* ]]                          && reboot_system="true"
+    unset services_default
 fi
 
 if [ "$create_snapshot" = "true" ]; then
@@ -257,8 +267,8 @@ else
 	warn "Skipped Snapshot Creation"
 fi
 
-# Update and Upgrade
 if [ "$update_system" = "true" ]; then
+    # Update and Upgrade
     sudo apt update && sudo apt upgrade -y
 else
     warn "Skipped System Update"
@@ -266,43 +276,17 @@ fi
 
 if [ "$debloat" = "true" ]; then
     log "Starting Debloat Process"
-    # Purging these programs
-    # Delete from the list below if program should stay
-    # Packages available on Linux Mint, Ubuntu and Ubuntu flavours
-    programs_common=(
-        redshift            # Screen Color adjustment tool for eye strain reduction
-        libreoffice-core    # Core components of LibreOffice
-        libreoffice-common  # Common files for LibreOffice
-        transmission-gtk    # BitTorrent client
-        hexchat             # Internet Relay Chat client
-        baobab              # Disk usage analyzer
-        seahorse            # GNOME frontend for GnuPG
-        thunderbird         # Email and news client
-        rhythmbox           # Music player
-        simple-scan         # Scanning utility
-        drawing             # Drawing application
-        gnote               # Note-taking application
-        onboard             # On-screen keyboard
-        celluloid           # Video player
-        gnome-calendar      # Calendar application
-        gnome-contacts      # Contacts manager
-        gnome-logs          # Log viewer for the systemd
-        gnome-power-manager # GNOME desktop Power management tool
-        warpinator          # Tool for local network file sharing
-    )
-
-    # Mint-only packages
-    programs_mint=(
-        mintwelcome         # Welcome screen
-        pix                 # Image viewer and browser
-        xreader             # Document viewer
-    )
+    read -ra programs_common <<< "$(read_config "debloat/packages_common")"
+    read -ra programs_mint <<< "$(read_config "debloat/packages_mint")"
 
     programs=("${programs_common[@]}")
     if is_mint; then
         programs+=("${programs_mint[@]}")
     else
         log "Non-Mint System (${DISTRO_ID:-unknown}) - Skipping Mint-Only Packages: ${programs_mint[*]}"
+    fi
+    if [ ${#programs[@]} -eq 0 ]; then
+        warn "No Packages Listed In config.txt (debloat/packages_common) - Skipping Package Purge"
     fi
 
     for program in "${programs[@]}"; do
@@ -319,7 +303,6 @@ if [ "$debloat" = "true" ]; then
         fi
     done
 
-    # Check for orphaned packages
 	orphans=$(LC_ALL=C sudo apt-get -s autoremove 2>/dev/null | awk '/^Remv / {print $2}' | paste -sd' ' -)
     if [ -n "$orphans" ]; then
         log "Orphaned Packages Found: $orphans"
@@ -351,11 +334,122 @@ else
     warn "Skipped System Debloat"
 fi
 
+# Remove Snap Packages And snapd (Ubuntu-only)
+if [ "$remove_snap" = "true" ]; then
+    snap_skip="false"
+    if ! command -v snap >/dev/null 2>&1 && ! dpkg -s snapd >/dev/null 2>&1; then
+        if is_mint; then
+            warn "Mint Blocks snapd Via /etc/apt/preferences.d/nosnap.pref - Nothing To Remove"
+        else
+            log "snapd Not Installed - Skipping Snap Removal"
+        fi
+        snap_skip="true"
+    elif is_mint; then
+        log "Mint: snapd Was Installed Manually - Removing It And Pinning It Out"
+    fi
+
+    if [ "$snap_skip" = "false" ]; then
+        log "Starting Snap Removal (All Snaps, Then snapd)"
+        warn "This May Also Remove Meta-Packages (e.g. ubuntu-desktop) That Depend On snapd"
+
+        for snap_unit in snapd.refresh.timer snapd.snap-repair.timer; do
+            if systemctl list-unit-files --no-legend 2>/dev/null | grep -q "^$snap_unit"; then
+                sudo systemctl disable --now "$snap_unit" 2>/dev/null || warn "Failed To Disable $snap_unit"
+                log "Disabled $snap_unit"
+            fi
+        done
+        unset snap_unit
+        if sudo snap set system refresh.retain=2 2>/dev/null; then
+            log "snapd refresh.retain Set To 2"
+        else
+            warn "Could Not Set snapd refresh.retain"
+        fi
+
+        mapfile -t installed_snaps < <(snap list 2>/dev/null | awk 'NR>1 {print $1}')
+        for snap_name in "${installed_snaps[@]}"; do
+            case "$snap_name" in
+                core|core[0-9]*|bare|snapd) continue ;;
+            esac
+            log "Removing Snap: $snap_name"
+            sudo snap remove --purge "$snap_name" 2>&1 | tee -a "$LOG_FILE" || warn "Failed To Remove Snap $snap_name"
+        done
+        for snap_name in "${installed_snaps[@]}"; do
+            case "$snap_name" in
+                core|core[0-9]*|bare)
+                    log "Removing Base Snap: $snap_name"
+                    sudo snap remove --purge "$snap_name" 2>&1 | tee -a "$LOG_FILE" || warn "Failed To Remove Base Snap $snap_name"
+                    ;;
+            esac
+        done
+        unset installed_snaps snap_name
+        for shim in firefox thunderbird; do
+            shim_version=$(dpkg-query -W -f='${Version}' "$shim" 2>/dev/null || true)
+            if [ -n "$shim_version" ]; then
+                case "$shim_version" in
+                    *snap*)
+                        log "Purging Snap Transition Package: $shim ($shim_version)"
+                        sudo apt purge -y "$shim" 2>&1 | tee -a "$LOG_FILE" || warn "Failed To Purge $shim"
+                        ;;
+                    *)
+                        log "Keeping $shim ($shim_version) - Not A Snap Transition Package"
+                        ;;
+                esac
+            fi
+        done
+        unset shim shim_version
+        for snap_deb in snapd snapd-desktop-integration gnome-software-plugin-snap snap-store; do
+            if dpkg -s "$snap_deb" >/dev/null 2>&1; then
+                log "Purging Package: $snap_deb"
+                sudo apt purge -y "$snap_deb" 2>&1 | tee -a "$LOG_FILE" || warn "Failed To Purge $snap_deb"
+            fi
+        done
+        unset snap_deb
+
+        sudo apt-mark hold snapd 2>&1 | tee -a "$LOG_FILE" || warn "Failed To Hold snapd"
+        sudo tee /etc/apt/preferences.d/99-no-snapd.pref > /dev/null <<'EOF'
+Package: snapd
+Pin: release a=*
+Pin-Priority: -10
+EOF
+        log "Pinned snapd Out Of Apt (/etc/apt/preferences.d/99-no-snapd.pref)"
+
+        sudo rm -rf /var/cache/snapd 2>/dev/null || true
+        rm -rf "$HOME/snap" 2>/dev/null || true
+        sudo rm -rf /root/snap 2>/dev/null || true
+        if [ ! -e /usr/bin/snap ]; then
+            sudo rm -rf /var/lib/snapd /var/snap /snap 2>/dev/null || true
+        else
+            warn "snapd Still Present - Leaving /var/lib/snapd And /var/snap In Place"
+        fi
+        sudo systemctl daemon-reload
+        success "Snap Packages And snapd Removed"
+        log "To Re-Enable Snap: sudo apt-mark unhold snapd && sudo rm /etc/apt/preferences.d/99-no-snapd.pref && sudo apt install snapd"
+    else
+        warn "Skipped Snap Removal"
+    fi
+    unset snap_skip
+else
+    warn "Skipped Snap Removal"
+fi
+
 # Portable Optimization
 if [ "$portable_use" = "true" ]; then
-	# TLP, Powertop, ThermalD
+	if systemctl list-unit-files --no-legend 2>/dev/null | grep -q "^power-profiles-daemon\.service"; then
+		sudo systemctl disable --now power-profiles-daemon.service 2>/dev/null || true
+		sudo systemctl mask power-profiles-daemon.service 2>/dev/null || warn "Failed To Mask power-profiles-daemon.service"
+		log "Masked power-profiles-daemon (Conflicts With TLP)"
+	fi
   	sudo apt update && sudo apt upgrade -y
-	sudo apt install -y tlp powertop thermald || warn "Some Power Packages Failed To Install - Continuing"
+	if ! sudo apt install -y tlp powertop thermald; then
+		warn "Some Power Packages Failed To Install - Continuing"
+		if ! dpkg -s tlp >/dev/null 2>&1; then
+			sudo systemctl unmask power-profiles-daemon.service 2>/dev/null || true
+			sudo systemctl start power-profiles-daemon.service 2>/dev/null || true
+		fi
+	fi
+	if apt-cache show tlp-pd >/dev/null 2>&1; then
+		sudo apt install -y tlp-pd || warn "tlp-pd Not Installed - PPD Stays Masked"
+	fi
 	
     if systemctl list-unit-files --no-legend 2>/dev/null | grep -q "^thermald\.service"; then
  		sudo systemctl enable thermald 2>/dev/null || true
@@ -367,6 +461,10 @@ if [ "$portable_use" = "true" ]; then
  		sudo systemctl start tlp 2>/dev/null || true
 	fi
 	
+    if systemctl list-unit-files --no-legend 2>/dev/null | grep -q "^tlp-pd\.service"; then
+        sudo systemctl enable --now tlp-pd 2>/dev/null || warn "tlp-pd Failed To Start"
+    fi
+
     running_battery="false"
 	
     for pwrsply in /sys/class/power_supply/*/online; do
@@ -380,9 +478,34 @@ if [ "$portable_use" = "true" ]; then
 		sudo powertop --auto-tune || warn "powertop --auto-tune Failed"
 	fi
 	unset running_battery pwrsply
+	POWERTOP_BIN="$(command -v powertop 2>/dev/null)"
+	if [ -n "$POWERTOP_BIN" ]; then
+		POWERTOP_UNIT="/etc/systemd/system/powertop-autotune.service"
+		sudo cp -n "$POWERTOP_UNIT" "$POWERTOP_UNIT.bak" 2>/dev/null || true
+		sudo tee "$POWERTOP_UNIT" > /dev/null <<EOF
+[Unit]
+Description=PowerTOP Auto Tune
+After=multi-user.target
 
-	# TLP Configuration (Adapt to your needs)
+[Service]
+Type=oneshot
+ExecStart=$POWERTOP_BIN --auto-tune
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+		sudo systemctl daemon-reload
+		sudo systemctl enable powertop-autotune.service 2>/dev/null || warn "Failed To Enable powertop-autotune.service"
+		sudo systemctl start powertop-autotune.service 2>/dev/null || warn "powertop-autotune.service Failed To Start"
+		log "powertop --auto-tune Persisted Via powertop-autotune.service"
+		unset POWERTOP_UNIT
+	fi
+	unset POWERTOP_BIN
+
+	# TLP Configuration (plz adapt to your needs)
 	if [ -f /etc/tlp.conf ]; then
+		sudo cp -n /etc/tlp.conf /etc/tlp.conf.bak 2>/dev/null || true
      	sudo sed -i \
      	-e 's/#TLP_ENABLE=0/TLP_ENABLE=1/' \
      	-e 's/#TLP_DEFAULT_MODE=AC/TLP_DEFAULT_MODE=AC/' \
@@ -410,6 +533,62 @@ if [ "$portable_use" = "true" ]; then
 		warn "TLP Config /etc/tlp.conf Not Found (Newer TLP Uses /etc/tlp.d/) - Skipping TLP Tuning"
 	fi
 
+	# Battery charge thresholds
+	if compgen -G "/sys/class/power_supply/BAT*" >/dev/null; then
+		sudo mkdir -p /etc/tlp.d
+		TLP_BAT_CONF="/etc/tlp.d/99-debloat-battery.conf"
+		sudo cp -n "$TLP_BAT_CONF" "$TLP_BAT_CONF.bak" 2>/dev/null || true
+		sudo tee "$TLP_BAT_CONF" > /dev/null <<'EOF'
+# Keep the battery in a healthy range; ignored on hardware without thresholds.
+START_CHARGE_THRESH_BAT0=85
+STOP_CHARGE_THRESH_BAT0=90
+EOF
+		log "Battery Charge Thresholds Set To 85%/90% ($TLP_BAT_CONF)"
+		unset TLP_BAT_CONF
+	fi
+
+	# Memory compression
+	if [ -r /sys/module/zswap/parameters/enabled ] && [ "$(cat /sys/module/zswap/parameters/enabled 2>/dev/null)" = "Y" ]; then
+		log "zswap Already Enabled - Skipping Memory Compression Setup"
+	elif [ -n "$(swapon --show --noheadings 2>/dev/null | awk '$1 !~ /^\/dev\/zram/ {print $1; exit}')" ]; then
+		GRUB_ZSWAP="/etc/default/grub"
+		if [ -f "$GRUB_ZSWAP" ] && ! grep -q "zswap.enabled=1" "$GRUB_ZSWAP"; then
+			sudo cp -n "$GRUB_ZSWAP" "$GRUB_ZSWAP.bak.zswap" 2>/dev/null || true
+			if grep -q '^GRUB_CMDLINE_LINUX_DEFAULT=' "$GRUB_ZSWAP"; then
+				sudo sed -i -E 's/^(GRUB_CMDLINE_LINUX_DEFAULT="[^"]*)"/\1 zswap.enabled=1 zswap.compressor=lz4 zswap.max_pool_percent=40"/' "$GRUB_ZSWAP"
+			else
+				echo 'GRUB_CMDLINE_LINUX_DEFAULT="quiet splash zswap.enabled=1 zswap.compressor=lz4 zswap.max_pool_percent=40"' | sudo tee -a "$GRUB_ZSWAP" > /dev/null
+			fi
+			if ! grep -q "zswap.enabled=1" "$GRUB_ZSWAP"; then
+				warn "Could Not Add zswap To $GRUB_ZSWAP - Add zswap.enabled=1 Manually"
+			elif sudo update-grub 2>&1 | tee -a "$LOG_FILE"; then
+				success "zswap Enabled In GRUB (Reboot Required)"
+			else
+				warn "zswap GRUB Entry Written But update-grub Failed"
+			fi
+		else
+			log "zswap GRUB Entry Already Present Or $GRUB_ZSWAP Missing"
+		fi
+		unset GRUB_ZSWAP
+	elif apt-cache show zram-tools >/dev/null 2>&1; then
+		sudo apt install -y zram-tools || warn "zram-tools Install Failed"
+		ZRAM_CONF="/etc/default/zramswap"
+		if [ -f "$ZRAM_CONF" ]; then
+			sudo cp -n "$ZRAM_CONF" "$ZRAM_CONF.bak" 2>/dev/null || true
+			sudo sed -i -E 's/^#?ALGO=.*/ALGO=lz4/; s/^#?PERCENT=.*/PERCENT=50/; s/^#?PRIORITY=.*/PRIORITY=100/' "$ZRAM_CONF"
+			for zram_setting in ALGO=lz4 PERCENT=50 PRIORITY=100; do
+				zram_key="${zram_setting%%=*}"
+				grep -q "^${zram_key}=" "$ZRAM_CONF" || echo "$zram_setting" | sudo tee -a "$ZRAM_CONF" > /dev/null
+			done
+			unset zram_setting zram_key
+		fi
+		sudo systemctl enable --now zramswap 2>/dev/null || warn "zramswap Not Started"
+		success "zram Compressed Swap Configured"
+		unset ZRAM_CONF
+	else
+		warn "zswap/zram: No Suitable Setup Found - Skipping Memory Compression"
+	fi
+
 	BT_CONF_FILE="/etc/bluetooth/main.conf"
 	if [ ! -f "$BT_CONF_FILE" ]; then
 		warn "Bluetooth Config $BT_CONF_FILE Does Not Exist - Skipping Bluetooth Tuning"
@@ -426,6 +605,7 @@ if [ "$portable_use" = "true" ]; then
 		fi
 	fi
 
+	sudo systemctl restart tlp 2>/dev/null || true
 	sudo apt autoremove -y && sudo apt clean
 	success "Successfully Optimized For Portability"
 else
@@ -454,11 +634,11 @@ fi
 
 # Disable Flatpak
 if [ "$disable_flatpak" = "true" ]; then
+	# To Re-Enable Later: sudo apt-mark unhold flatpak && sudo apt install -y flatpak
 	sudo apt purge -y flatpak
 	sudo apt-mark hold flatpak
 	sudo rm -rf /var/lib/flatpak 2>/dev/null || true
 	rm -rf "$HOME/.local/share/flatpak" 2>/dev/null || true
-	# To Re-Enable Later: sudo apt-mark unhold flatpak && sudo apt install -y flatpak
  	success "Disabled Flatpak"
 else
 	warn "Skipped Disabling Flatpak"
@@ -513,14 +693,11 @@ fi
 # Disable Online Accounts Integration
 if [ "$disable_online_accounts" = "true" ]; then
     log "Disabling GNOME Online Accounts And Related Integration"
-    # Remove gnome-online-accounts and related packages
     sudo apt purge -y gnome-online-accounts gnome-control-center-data
-    # Remove autostart entry if present
     autostart_dir="/etc/xdg/autostart"
     if [ -f "$autostart_dir/gnome-online-accounts-panel.desktop" ]; then
         sudo rm "$autostart_dir/gnome-online-accounts-panel.desktop"
     fi
-    # Kill any running goa-daemon
     pkill -f goa-daemon 2>/dev/null || true
     success "Online Accounts Integration Disabled"
 else
@@ -556,7 +733,7 @@ if [ "$disable_telemetry" = "true" ]; then
 		set_tel_pref "$ff_user_js" 'browser.newtabpage.activity-stream.feeds.telemetry' 'user_pref("browser.newtabpage.activity-stream.feeds.telemetry", false);'
 		set_tel_pref "$ff_user_js" 'extensions.htmlaboutaddons.recommendations.enabled' 'user_pref("extensions.htmlaboutaddons.recommendations.enabled", false);'
 		log "Firefox Telemetry Disabled In $ff_user_js"
-	done < <(find "$ff_home/.mozilla/firefox/" -maxdepth 1 -type d -name "*.default*" 2>/dev/null)
+	done < <(find "$ff_home/.mozilla/firefox/" "$ff_home/snap/firefox/common/.mozilla/firefox/" -maxdepth 1 -type d -name "*.default*" 2>/dev/null)
 	if [ "$ff_found" = "false" ]; then
     	warn "Firefox: No Profile Found - Not Installed Or Not Used"
 	fi
@@ -573,7 +750,7 @@ if [ "$disable_telemetry" = "true" ]; then
 		set_tel_pref "$tb_user_js" 'mail.shell.checkDefaultClient' 'user_pref("mail.shell.checkDefaultClient", false);'
 		set_tel_pref "$tb_user_js" 'mailnews.start_page.enabled' 'user_pref("mailnews.start_page.enabled", false);'
 		log "Thunderbird Telemetry Disabled In $tb_user_js"
-	done < <(find "/home/${SUDO_USER:-$USER}/.thunderbird/" -maxdepth 1 -type d -name "*.default*" 2>/dev/null)
+	done < <(find "/home/${SUDO_USER:-$USER}/.thunderbird/" "/home/${SUDO_USER:-$USER}/snap/thunderbird/common/.thunderbird/" -maxdepth 1 -type d -name "*.default*" 2>/dev/null)
 	if [ "$tb_found" = "false" ]; then
     	warn "Thunderbird: No Profile Found - Not Installed Or Unused"
 	fi
@@ -594,11 +771,101 @@ if [ "$disable_telemetry" = "true" ]; then
 	if gsettings list-schemas 2>/dev/null | grep -q "^org.cinnamon.desktop.privacy$"; then
     	gsettings set org.cinnamon.desktop.privacy remember-recent-files false || warn "Failed To Set Cinnamon remember-recent-files"
 	fi
+
+	# Apport crash reporting
+	if dpkg -s apport >/dev/null 2>&1; then
+		APPORT_DEFAULT="/etc/default/apport"
+		if [ -f "$APPORT_DEFAULT" ]; then
+			sudo cp -n "$APPORT_DEFAULT" "$APPORT_DEFAULT.bak" 2>/dev/null || true
+			sudo sed -i -E 's/^enabled=.*/enabled=0/' "$APPORT_DEFAULT"
+			grep -q '^enabled=' "$APPORT_DEFAULT" || echo 'enabled=0' | sudo tee -a "$APPORT_DEFAULT" > /dev/null
+		fi
+		sudo systemctl disable --now apport.service 2>/dev/null || true
+		sudo systemctl mask apport.service 2>/dev/null || true
+		sudo rm -rf /var/crash/* 2>/dev/null || true
+		success "Apport Crash Reporting Disabled"
+		unset APPORT_DEFAULT
+	fi
+
+	# Whoopsie crash uploads
+	if dpkg -s whoopsie >/dev/null 2>&1; then
+		if [ -f /etc/default/whoopsie ]; then
+			sudo cp -n /etc/default/whoopsie /etc/default/whoopsie.bak 2>/dev/null || true
+			sudo sed -i -E 's/^report_crashes=.*/report_crashes=false/' /etc/default/whoopsie
+			grep -q '^report_crashes=' /etc/default/whoopsie || echo 'report_crashes=false' | sudo tee -a /etc/default/whoopsie > /dev/null
+		fi
+		sudo systemctl disable --now whoopsie.service 2>/dev/null || true
+		sudo systemctl mask whoopsie.service 2>/dev/null || true
+		success "whoopsie Crash Uploads Disabled"
+	fi
+
+	# Ubuntu Report / popularity-contest
+	for report_pkg in ubuntu-report popularity-contest; do
+		if dpkg -s "$report_pkg" >/dev/null 2>&1; then
+			log "Purging Telemetry Package: $report_pkg"
+			sudo apt purge -y "$report_pkg" 2>&1 | tee -a "$LOG_FILE" || warn "Failed To Purge $report_pkg"
+		fi
+	done
+	unset report_pkg
+
+	# Ubuntu Insights (25.10+) opt out and stop the per-user timers
+	if command -v ubuntu-insights >/dev/null 2>&1; then
+		sudo ubuntu-insights system-opt-out -s true 2>/dev/null || true
+		for insights_source in linux ubuntu_desktop_provision ubuntu_release_upgrader wsl_setup; do
+			ubuntu-insights consent "$insights_source" -s=false 2>/dev/null || true
+		done
+		unset insights_source
+		for insights_timer in ubuntu-insights-collect.timer ubuntu-insights-upload.timer; do
+			systemctl --user disable --now "$insights_timer" 2>/dev/null || true
+		done
+		unset insights_timer
+		rm -rf "$HOME/.cache/ubuntu-insights" 2>/dev/null || true
+		success "Ubuntu Insights Opted Out And Timers Disabled"
+	fi
+
+	# Zeitgeist activity logging and GeoClue location lookups
+	for zeitgeist_pkg in zeitgeist-core zeitgeist-datahub; do
+		if dpkg -s "$zeitgeist_pkg" >/dev/null 2>&1; then
+			log "Purging Activity Logger: $zeitgeist_pkg"
+			sudo apt purge -y "$zeitgeist_pkg" 2>&1 | tee -a "$LOG_FILE" || warn "Failed To Purge $zeitgeist_pkg"
+		fi
+	done
+	unset zeitgeist_pkg
+	if systemctl list-unit-files --no-legend 2>/dev/null | grep -q "^geoclue\.service"; then
+		sudo systemctl disable --now geoclue.service 2>/dev/null || true
+		sudo systemctl mask geoclue.service 2>/dev/null || true
+		log "GeoClue Location Service Disabled"
+	fi
+
+	# Mint System Reports tray/autostart
+	if is_mint && [ -f /etc/xdg/autostart/mintreport.desktop ]; then
+		mkdir -p "$HOME/.config/autostart"
+		printf '[Desktop Entry]\nType=Application\nName=System Reports\nHidden=true\n' > "$HOME/.config/autostart/mintreport.desktop"
+		log "Mint System Reports Autostart Disabled For $USER"
+	fi
+
+	if command -v pro >/dev/null 2>&1; then
+		sudo pro config set apt_news=false 2>&1 | tee -a "$LOG_FILE" || warn "pro config set apt_news=false Failed"
+		for pro_unit in ubuntu-advantage.service ua-timer.timer ua-timer.service; do
+			if systemctl list-unit-files --no-legend 2>/dev/null | grep -q "^$pro_unit"; then
+				sudo systemctl disable --now "$pro_unit" 2>/dev/null || true
+				sudo systemctl mask "$pro_unit" 2>/dev/null || true
+			fi
+		done
+		unset pro_unit
+		PRO_ESM_HOOK="/etc/apt/apt.conf.d/20apt-esm-hook.conf"
+		if [ -f "$PRO_ESM_HOOK" ] && [ ! -L "$PRO_ESM_HOOK" ]; then
+			sudo cp -n "$PRO_ESM_HOOK" "$PRO_ESM_HOOK.bak" 2>/dev/null || true
+			sudo ln -sf /dev/null "$PRO_ESM_HOOK"
+		fi
+		unset PRO_ESM_HOOK
+		success "Ubuntu Pro Apt Hook Neutralized; Daemon And Metering Timer Masked"
+	fi
 else
 	warn "Skipped Reporting And Telemetry"
 fi
 
-# Disable Update Ads (Ubuntu ESM/APT News/MOTD)
+# Disable Update Ads
 if [ "$disable_update_ads" = "true" ]; then
     ESM_HOOK_CONF="/etc/apt/apt.conf.d/20apt-esm-hook.conf"
     MOTD_CONF="/etc/default/motd-news"
@@ -705,7 +972,7 @@ fi
 
 # Kernel-level Anti-Spoofing
 # Prevents IP address spoofing attacks, adds kernel-level network hardening measures.
-# Does not replace a properly setup firewall.
+# This does in no way replace a proper firewall.
 if [ "$harden_net" = "true" ]; then
     sudo cp -n /etc/sysctl.d/99-network-hardening.conf "/etc/sysctl.d/99-network-hardening.conf.bak.$(date +%F-%H%M%S)" 2>/dev/null || true
     cat <<EOF | sudo tee /etc/sysctl.d/99-network-hardening.conf > /dev/null
@@ -806,8 +1073,7 @@ EOF
         warn "SSH Keys Not Detected In $HOME/.ssh - Leaving Password Auth Enabled"
     fi
 
-    # Migrate the firewall rule: opening 2222 BEFORE removing 22 avoids
-    # stranding an active session; end state is a single port (2222), not both.
+    # Migrate the firewall rule
     if command -v ufw &> /dev/null; then
         sudo ufw allow 2222/tcp
         sudo ufw delete allow 22/tcp 2>/dev/null || true
@@ -818,8 +1084,6 @@ EOF
         warn "New SSH Config Invalid - Rolling Back..."
         sudo cp "$BACKUP" "$SSHD_CONFIG"
         sudo rm -f "$HARDENING_DROPIN"
-        # Roll back the firewall migration too, or sshd (back on 22) is unreachable
-        # while a useless 2222 rule stays open.
         if command -v ufw &> /dev/null; then
             sudo ufw delete allow 2222/tcp 2>/dev/null || true
             sudo ufw allow 22/tcp 2>/dev/null || true
@@ -904,83 +1168,196 @@ if [ "$encrypt_dns" = "true" ]; then
         sudo ufw allow in on lo to ::1 port 53 proto tcp
     fi
 
-    # Setup for DNS over TLS with Quad9 and Cloudflare as fallback
-    echo "Configuring DNS over TLS, Quad9's 9.9.9.9 will become primary, Cloudflare's 1.1.1.1 will become fallback"
-    if ! timeout 5 bash -c '</dev/tcp/9.9.9.9/853' 2>/dev/null; then
-        warn "Port 853 To 9.9.9.9 Unreachable - Network May Block DNS-over-TLS. Continuing Anyway; Revert If DNS Breaks"
-        log "DoT Pre-Check Failed: TCP/853 To 9.9.9.9 Unreachable"
+    dns_provider="$(printf '%s' "$(read_config "dns/provider")" | tr '[:upper:]' '[:lower:]')"
+    [ -z "$dns_provider" ] && dns_provider="quad9"
+    nextdns_id="$(read_config "dns/nextdns_id")"
+    nextdns_id="${nextdns_id#https://}"
+    nextdns_id="${nextdns_id#http://}"
+    nextdns_id="${nextdns_id#dns.nextdns.io/}"
+    nextdns_id="${nextdns_id%%/*}"
+    nextdns_id="${nextdns_id%.dns.nextdns.io}"
+
+    case "$dns_provider" in
+        quad9)
+            DNS_SERVERS="9.9.9.9#dns.quad9.net 149.112.112.112#dns.quad9.net 2620:fe::fe#dns.quad9.net 2620:fe::9#dns.quad9.net"
+            FALLBACK_SERVERS="1.1.1.1#cloudflare-dns.com 1.0.0.1#cloudflare-dns.com 2606:4700:4700::1111#cloudflare-dns.com 2606:4700:4700::1001#cloudflare-dns.com"
+            ;;
+        cloudflare)
+            DNS_SERVERS="1.1.1.1#cloudflare-dns.com 1.0.0.1#cloudflare-dns.com 2606:4700:4700::1111#cloudflare-dns.com 2606:4700:4700::1001#cloudflare-dns.com"
+            FALLBACK_SERVERS="9.9.9.9#dns.quad9.net 149.112.112.112#dns.quad9.net 2620:fe::fe#dns.quad9.net 2620:fe::9#dns.quad9.net"
+            ;;
+        adguard)
+            DNS_SERVERS="94.140.14.14#dns.adguard-dns.com 94.140.15.15#dns.adguard-dns.com 2a10:50c0::ad1:ff#dns.adguard-dns.com 2a10:50c0::ad2:ff#dns.adguard-dns.com"
+            FALLBACK_SERVERS="9.9.9.9#dns.quad9.net 2620:fe::fe#dns.quad9.net"
+            ;;
+        nextdns)
+            if [[ "$nextdns_id" =~ ^[A-Za-z0-9]{1,32}$ ]]; then
+                DNS_SERVERS="45.90.28.0#${nextdns_id}.dns.nextdns.io 2a07:a8c0::#${nextdns_id}.dns.nextdns.io 45.90.30.0#${nextdns_id}.dns.nextdns.io 2a07:a8c1::#${nextdns_id}.dns.nextdns.io"
+                FALLBACK_SERVERS="1.1.1.1#cloudflare-dns.com 2606:4700:4700::1111#cloudflare-dns.com"
+            else
+                warn "NextDNS Selected But dns/nextdns_id Is Missing/Invalid - Falling Back To Quad9"
+                dns_provider="quad9"
+                DNS_SERVERS="9.9.9.9#dns.quad9.net 149.112.112.112#dns.quad9.net 2620:fe::fe#dns.quad9.net 2620:fe::9#dns.quad9.net"
+                FALLBACK_SERVERS="1.1.1.1#cloudflare-dns.com 2606:4700:4700::1111#cloudflare-dns.com"
+            fi
+            ;;
+        *)
+            warn "Unknown dns/provider '$dns_provider' - Falling Back To Quad9"
+            dns_provider="quad9"
+            DNS_SERVERS="9.9.9.9#dns.quad9.net 149.112.112.112#dns.quad9.net 2620:fe::fe#dns.quad9.net 2620:fe::9#dns.quad9.net"
+            FALLBACK_SERVERS="1.1.1.1#cloudflare-dns.com 2606:4700:4700::1111#cloudflare-dns.com"
+            ;;
+    esac
+
+    log "Configuring DNS Over TLS With Provider: $dns_provider"
+    primary_ip=""
+    for dot_server in $DNS_SERVERS; do
+        dot_ip="${dot_server%%#*}"
+        if [[ "$dot_ip" != *:* ]]; then
+            primary_ip="$dot_ip"
+            break
+        fi
+    done
+    unset dot_server dot_ip
+    if [ -n "$primary_ip" ] && ! timeout 5 bash -c "</dev/tcp/$primary_ip/853" 2>/dev/null; then
+        warn "Port 853 To $primary_ip Unreachable - Network May Block DNS-over-TLS. Continuing Anyway; Revert If DNS Breaks"
+        log "DoT Pre-Check Failed: TCP/853 To $primary_ip Unreachable"
     fi
+    unset primary_ip
+
     sudo mkdir -p /etc/systemd/resolved.conf.d
     sudo cp -n /etc/systemd/resolved.conf /etc/systemd/resolved.conf.bak 2>/dev/null || true
+    sudo cp -n /etc/systemd/resolved.conf.d/99-encrypted-dns.conf /etc/systemd/resolved.conf.d/99-encrypted-dns.conf.bak 2>/dev/null || true
     sudo tee /etc/systemd/resolved.conf.d/99-encrypted-dns.conf > /dev/null <<EOF
 [Resolve]
-DNS=9.9.9.9 2620:fe::fe
-FallbackDNS=1.1.1.1 2606:4700:4700::1111
+DNS=$DNS_SERVERS
+FallbackDNS=$FALLBACK_SERVERS
 Domains=~.
 DNSOverTLS=yes
 DNSSEC=allow-downgrade
 EOF
+
+    REVERT_DNS="$SCRIPT_DIR/revert-dns.sh"
+    if cat 2>/dev/null > "$REVERT_DNS" <<'EOF'
+#!/bin/bash
+# Generated by debloat.sh: revert encrypted DNS (systemd-resolved)
+set -e
+if [ "$(id -u)" -ne 0 ]; then
+    SCRIPT_PATH="$(readlink -f "$0")"
+    exec sudo -- "$SCRIPT_PATH" "$@"
+fi
+rm -f /etc/systemd/resolved.conf.d/99-encrypted-dns.conf
+systemctl restart systemd-resolved
+if command -v ufw >/dev/null 2>&1; then
+    ufw delete allow in on lo to 127.0.0.1 port 53 proto udp >/dev/null 2>&1 || true
+    ufw delete allow in on lo to 127.0.0.1 port 53 proto tcp >/dev/null 2>&1 || true
+    ufw delete allow in on lo to ::1 port 53 proto udp >/dev/null 2>&1 || true
+    ufw delete allow in on lo to ::1 port 53 proto tcp >/dev/null 2>&1 || true
+fi
+echo "Encrypted DNS disabled; systemd-resolved restarted."
+EOF
+    then
+        chmod +x "$REVERT_DNS" 2>/dev/null || true
+        log "Revert Script Generated: $REVERT_DNS"
+    else
+        warn "Could Not Generate Revert Script At $REVERT_DNS"
+    fi
+
     sudo systemctl restart systemd-resolved || warn "Failed To Restart systemd-resolved"
-    # Ensuring /etc/resolv.conf points to systemd's stub resolver
+
     if [ -L /etc/resolv.conf ] || ! grep -q "NetworkManager" /etc/resolv.conf 2>/dev/null; then
         sudo ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
     else
         warn "/etc/resolv.conf Looks Managed By NetworkManager - Leaving It In Place"
     fi
-    # Check status of systemd-resolved
+
     systemd_status=$(systemctl is-active systemd-resolved)
     if [ "$systemd_status" != "active" ]; then
-        error "systemd-resolved Is Not Running - DNS Change May Be Incomplete. Restore With: sudo rm /etc/systemd/resolved.conf.d/99-encrypted-dns.conf && sudo systemctl restart systemd-resolved"
+        error "systemd-resolved Is Not Running - DNS Change May Be Incomplete. Run: $REVERT_DNS"
     else
-        success "Successfully Configured DNS-Over-TLS (Drop-In: /etc/systemd/resolved.conf.d/99-encrypted-dns.conf)"
+        success "Successfully Configured DNS-Over-TLS ($dns_provider, Drop-In: /etc/systemd/resolved.conf.d/99-encrypted-dns.conf)"
         log "Verify Your DNS Provider By Visiting https://ipleak.net/"
-        log "To Revert: sudo rm /etc/systemd/resolved.conf.d/99-encrypted-dns.conf && sudo systemctl restart systemd-resolved"
+        if [ "$dns_provider" = "nextdns" ]; then
+            log "NextDNS Profile: $nextdns_id (DoH Path: https://dns.nextdns.io/$nextdns_id; Resolver Uses DoT)"
+        fi
+        log "To Revert: $REVERT_DNS"
     fi
-
+    unset dns_provider nextdns_id DNS_SERVERS FALLBACK_SERVERS REVERT_DNS systemd_status
 else
     warn "Skipped DNS Encryption"
 fi
 
 # Install Programs
 if [ "$install_programs" = "true" ]; then
-	# Just some examples, modify to your needs
-	# Using somewhat cumbersome "apt install -y", but this allows for other custom install commands
-	# (user might want to `curl` or `wget` something, or use `snap` or `flatpak` for some programs, this works here)
-	declare -A tools=(
-		["GParted"]="apt install -y gparted"
-		["Htop"]="apt install -y htop"
-		["Screenfetch"]="apt install -y screenfetch"
-		["Git"]="apt install -y git"
-		["Git-LFS"]="apt install -y git-lfs"
-		["VLC"]="apt install -y vlc"
-		["Flameshot"]="apt install -y flameshot"
-		["PDFArranger"]="apt install -y pdfarranger"
-		["OneDrive"]="apt install -y onedrive"
-		["OBS"]="apt install -y obs-studio"
-		["Audacity"]="apt install -y audacity"
-		["Brasero"]="apt install -y brasero"
-		["Kid3"]="apt install -y kid3"
-		["Pinta"]="apt install -y pinta"
-		["Remmina"]="apt install -y remmina"
-		["NumLockX"]="apt install -y numlockx"
-	)
-
-	if [ "$update_system" != "true" ]; then
-		sudo apt update || warn "apt update Failed - Installs May Fail On Stale Cache"
-	fi
-
-	for tool in $(printf '%s\n' "${!tools[@]}" | sort); do
-		echo "Installing $tool..."
-		if sudo ${tools[$tool]}; then
-			success "Installed $tool"
-			echo
-		else
-			error "Failed Installing $tool"
-			echo
+	declare -A tools=()
+	while IFS= read -r tool_entry; do
+		[ -z "$tool_entry" ] && continue
+		tool_name="${tool_entry%%=*}"
+		tool_cmd="${tool_entry#*=}"
+		if [ "$tool_name" = "$tool_entry" ] || [ -z "$tool_cmd" ]; then
+			warn "Ignoring Invalid install/tools Entry: $tool_entry"
+			continue
 		fi
-	done
+		tools["$tool_name"]="$tool_cmd"
+	done < <(printf '%s\n' "$(read_config "install/tools")" | tr ';' '\n')
+	unset tool_entry tool_name tool_cmd
+
+	if [ ${#tools[@]} -eq 0 ]; then
+		warn "No Programs Configured In install/tools - Skipping Program Installations"
+	else
+		if [ "$update_system" != "true" ]; then
+			sudo apt update || warn "apt update Failed - Installs May Fail On Stale Cache"
+		fi
+		for tool in $(printf '%s\n' "${!tools[@]}" | sort); do
+			echo "Installing $tool..."
+			if sudo ${tools[$tool]}; then
+				success "Installed $tool"
+				echo
+			else
+				error "Failed Installing $tool"
+				echo
+			fi
+		done
+	fi
 else
 	warn "Skipped Program Installations"
+fi
+
+# Reclaim Disk Space
+if [ "$reclaim_disk" = "true" ]; then
+    log "Reclaiming Disk Space"
+    JOURNALD_CONF="/etc/systemd/journald.conf.d/99-debloat.conf"
+    sudo mkdir -p /etc/systemd/djournald.conf.d
+    sudo cp -n "$JOURNALD_CONF" "$JOURNALD_CONF.bak" 2>/dev/null || true
+    sudo tee "$JOURNALD_CONF" > /dev/null <<'EOF'
+[Journal]
+SystemMaxUse=200M
+SystemMaxFileSize=50M
+EOF
+    sudo systemctl restart systemd-journald 2>/dev/null || warn "Failed To Restart systemd-journald"
+    sudo journalctl --vacuum-size=200M 2>&1 | tee -a "$LOG_FILE" || warn "journalctl Vacuum Failed"
+    log "Journal Capped At 200M ($JOURNALD_CONF)"
+    unset JOURNALD_CONF
+
+    log "Removing Orphaned Packages And Old Auto-Installed Kernels"
+    sudo apt-get autoremove --purge -y 2>&1 | tee -a "$LOG_FILE" || warn "apt autoremove Failed"
+    sudo apt-get autoclean 2>&1 | tee -a "$LOG_FILE" || warn "apt autoclean Failed"
+    sudo apt-get clean 2>&1 | tee -a "$LOG_FILE" || warn "apt clean Failed"
+
+    rm -rf "$HOME/.cache/thumbnails" "$HOME/.thumbnails" 2>/dev/null || true
+    log "Thumbnail Caches Cleared"
+
+    if command -v flatpak >/dev/null 2>&1; then
+        flatpak uninstall --unused -y 2>&1 | tee -a "$LOG_FILE" || true
+        sudo flatpak uninstall --unused -y 2>&1 | tee -a "$LOG_FILE" || warn "Flatpak Unused Runtime Cleanup Failed"
+    else
+        log "Flatpak Not Installed - Skipping Unused Runtimes"
+    fi
+
+    success "Disk Reclaim Complete"
+    df -h / 2>/dev/null | tail -n1 | tee -a "$LOG_FILE" || true
+else
+    warn "Skipped Disk Reclaim"
 fi
 
 # Reboot
