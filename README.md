@@ -18,41 +18,35 @@ chmod +x debloat.sh
 
 ## Functionality
 
-You choose what should be done.
-
 - **Back up** your system (Timeshift snapshot)
-- **Debloat:** Removes unwanted pre-installed software
-- **Optimize:** Improves performance, boot time, and configures for portable use
+- **Debloat:** Removes unwanted pre-installed software (package lists live in `config.txt`)
+- **Remove Snaps:** Removes all snaps in dependency order, purges `snapd` and snap-transition packages, clears snap data
+- **Optimize:** Improvements for performance, boot time, and configurations for portable use
+- **Portable Use:** TLP, battery charge thresholds, zswap or zram, thermald, and a persistent `powertop --auto-tune` service
 - **Tune Memory & Reduce Swappiness:** Lowers `vm.swappiness` from a too high default (60) to 15
 - **Secure:** Updates, disables telemetry, and configures firewall
 - **Harden:** SSH and firewall hardening
-- **Encrypt:** DNS traffic encryption for IPv4 and IPv6
-- **Disable Online Accounts:** Disables GNOME Online Accounts and related integration
-- **Disable Update Ads:** Silences Ubuntu's ESM/apt "news" banners and MOTD ads
-- **Install:** Define a custom list of programs to be installed
+- **Encrypt:** DNS traffic encryption (DoT) for IPv4 and IPv6 with Quad9, Cloudflare, AdGuard, or NextDNS (builds a `revert-dns.sh` for you)
+- **Reclaim Disk Space:** Caps the journal, removes old auto-installed kernels and package caches, clears thumbnails, and removes unused Flatpak runtimes
+- **Install:** Define a custom list of programs to be installed (`config.txt`)
 - **Automate:** Set `auto=true` in `config.txt` for unattended, fully automatic runs
 
-## Safety & UX
-
-- **Dependency Checks:** `sudo` is required. `zenity` is offered for install if missing. `timeshift`, `curl`, and `ufw` are optional.
-- **Run As User, Not Root:** Run `./debloat.sh` as your normal user (do NOT use `sudo ./debloat.sh`). `sudo` is used internally only for privileged steps, so desktop dialogs (`zenity`), settings (`gsettings`), and home-directory paths keep working.
-- **Double Confirmation:** SSH hardening and firewall reset prompt for confirmation in manual mode to prevent accidental lockouts. Reboot also confirms in manual mode.
-- **Backups Before Destructive Changes:** GRUB, systemd, UFW, SSH, Bluetooth, and DNS configs are backed up (`*.bak*`) before modification.
+**Run As User, Not Root:** Run `./debloat.sh` as your normal user, so desktop dialogs (`zenity`), settings (`gsettings`), and home-directory paths keep working. GRUB, systemd, UFW, SSH, Bluetooth, DNS, TLP, journald, and zram configs are backed up (`*.bak*`) before modification.
 
 ## Configuration via `config.txt`
 
-Options for automated runs can be controlled from a `config.txt` file.<br>
-The lists for programs to be removed or installed are editable within the `debloat.sh` script itself.
+Options and the program/tool/service lists are all controlled from `config.txt`.
 
 > [!WARNING]
-> Proceed with caution and do not run this blindly.<br>Ensure you fully understand the configuration.
+> Proceed with caution. Do not run this blindly.<br>Ensure you fully understand the configuration.
 
-Example:
+Example (see the shipped `config.txt` for the full lists):
 ```ini
 auto=false
 options/create_snapshot=false
 options/update_system=false
 options/debloat=false
+options/remove_snap=false
 options/portable_use=false
 options/tune_memory=false
 options/disable_flatpak=false
@@ -65,23 +59,22 @@ options/harden_net=false
 options/harden_ssh=false
 options/encrypt_dns=false
 options/install_programs=false
+options/reclaim_disk=false
 options/reboot_system=false
 options/remove_duplicates_path=false
 options/services_to_disable=
+
+debloat/packages_common=redshift libreoffice-core ...
+debloat/packages_mint=mintwelcome pix xreader
+
+install/tools=GParted=apt install -y gparted;Htop=apt install -y htop
+
+dns/provider=quad9
+dns/nextdns_id=
 ```
-**`auto`:** Set to `true` for automated runs (no prompts, executing as specified in `config.txt`)
 
-## How to Use
-
-1. **Edit `config.txt`** to select which actions to perform.
-2. **Run the script:** `./debloat.sh` (without `sudo`)
-3. **Follow the prompts** (unless in auto mode). Firewall reset, SSH hardening, and reboot ask for confirmation in manual mode; package purges apply once selected.
-
-## Tips
-
-- **First time?** Run with defaults and review each prompt.
-- **Automate everything:** Set `auto=true` for hands-off setup (great for VM or repeatable builds).
-- **SSH Hardening:** Double-confirmation prevents accidental lockout. Read the prompts carefully!
+- **`auto`:** Set to `true` for automated runs (no prompts, executing as specified in `config.txt`)
+- **`dns/provider`:** `quad9`, `cloudflare`, `adguard`, or `nextdns`. For NextDNS, set `dns/nextdns_id` to the profile ID
 
 ## Credits
 
