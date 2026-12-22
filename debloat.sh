@@ -1,5 +1,5 @@
 #!/bin/bash
-# Version: 1.0.8
+# Version: 1.0.9
 
 set -o pipefail
 
@@ -56,6 +56,10 @@ detect_system() {
 
 is_mint() {
     [ "$DISTRO_ID" = "linuxmint" ] || [[ "$DISTRO_LIKE" == *"linuxmint"* ]]
+}
+
+is_snap_active() {
+    command -v snap >/dev/null 2>&1 && (systemctl is-active --quiet snapd.socket 2>/dev/null || systemctl is-active --quiet snapd.service 2>/dev/null)
 }
 
 if [ "$(id -u)" -eq 0 ]; then
@@ -174,6 +178,8 @@ else
 	echo
 
     services_default=$(read_config "options/services_to_disable")
+    reclaim_details="Journals/dumps, kernels/rc, caches, Flatpak"
+    is_snap_active && reclaim_details="$reclaim_details, Snap"
     choices=$(zenity --list --checklist \
         --title="Linux Mint Debloater v$LOCAL_VERSION" \
         --column="Run" --column="Operation" --column="Details" \
@@ -193,7 +199,7 @@ else
         FALSE "Harden SSH" "Keys only, port 22 to 2222" \
         TRUE "Encrypt DNS" "DoT via systemd-resolved" \
         FALSE "Install Programs" "Install custom tool list from config.txt" \
-        FALSE "Reclaim Disk Space" "Journal cap, old kernels, caches, Flatpak" \
+        FALSE "Reclaim Disk Space" "$reclaim_details" \
         FALSE "Clean PATH Duplicates" "Deduplicate the contents of PATH via .bashrc" \
         FALSE "Disable Services" "Disable services you named in config.txt" \
         FALSE "Reboot" "Restart after operations conclude" \
@@ -246,7 +252,8 @@ else
     [[ "$choices" == *"Clean PATH Duplicates"* ]]           && remove_duplicates_path="true"
     [[ "$choices" == *"Disable Services"* ]]                && services_to_disable="$(zenity --entry --title="Disable Services" --text="Comma-separated service names (e.g. bluetooth,cups):" --entry-text="$services_default" 2>/dev/null)"
     [[ "$choices" == *"Reboot"* ]]                          && reboot_system="true"
-    unset services_default
+
+    unset services_default reclaim_details
 fi
 
 if [ "$create_snapshot" = "true" ]; then
@@ -318,7 +325,7 @@ if [ "$debloat" = "true" ]; then
         fi
         if [ "$rm_orphans" = "true" ]; then
             log "Removing Orphaned Packages: $orphans"
-            sudo apt autoremove -y 2>&1 | tee -a "$LOG_FILE"
+            sudo apt autoremove --purge -y 2>&1 | tee -a "$LOG_FILE"
             sudo apt clean 2>&1 | tee -a "$LOG_FILE"
             success "Orphaned Packages Removed"
         else
@@ -634,11 +641,12 @@ fi
 
 # Disable Flatpak
 if [ "$disable_flatpak" = "true" ]; then
-	# To Re-Enable Later: sudo apt-mark unhold flatpak && sudo apt install -y flatpak
+	# Re-Enable Later via 'sudo apt-mark unhold flatpak && sudo apt install -y flatpak'
 	sudo apt purge -y flatpak
 	sudo apt-mark hold flatpak
 	sudo rm -rf /var/lib/flatpak 2>/dev/null || true
-	rm -rf "$HOME/.local/share/flatpak" 2>/dev/null || true
+	rm -rf "$HOME/.local/share/flatpak" "$HOME/.var/app" 2>/dev/null || true
+	sudo find /var/tmp -maxdepth 1 -type d -name 'flatpak-cache-*' -exec rm -rf {} + 2>/dev/null || true
  	success "Disabled Flatpak"
 else
 	warn "Skipped Disabling Flatpak"
@@ -1327,7 +1335,7 @@ fi
 if [ "$reclaim_disk" = "true" ]; then
     log "Reclaiming Disk Space"
     JOURNALD_CONF="/etc/systemd/journald.conf.d/99-debloat.conf"
-    sudo mkdir -p /etc/systemd/djournald.conf.d
+    sudo mkdir -p /etc/systemd/journald.conf.d
     sudo cp -n "$JOURNALD_CONF" "$JOURNALD_CONF.bak" 2>/dev/null || true
     sudo tee "$JOURNALD_CONF" > /dev/null <<'EOF'
 [Journal]
@@ -1339,17 +1347,82 @@ EOF
     log "Journal Capped At 200M ($JOURNALD_CONF)"
     unset JOURNALD_CONF
 
+    if [ -d /var/lib/systemd/coredump ] || [ -f /etc/systemd/coredump.conf ] || command -v coredumpctl >/dev/null 2>&1; then
+        COREDUMP_CONF="/etc/systemd/coredump.conf.d/99-debloat.conf"
+        sudo mkdir -p /etc/systemd/coredump.conf.d
+        sudo cp -n "$COREDUMP_CONF" "$COREDUMP_CONF.bak" 2>/dev/null || true
+        sudo tee "$COREDUMP_CONF" > /dev/null <<'EOF'
+[Coredump]
+MaxUse=200M
+KeepFree=1G
+EOF
+        if [ -d /var/lib/systemd/coredump ]; then
+            sudo find /var/lib/systemd/coredump -mindepth 1 -delete 2>/dev/null || true
+        fi
+        log "Systemd Coredumps Cleared And Capped At 200M ($COREDUMP_CONF)"
+        unset COREDUMP_CONF
+    fi
+    if [ -d /var/crash ]; then
+        sudo find /var/crash -mindepth 1 -delete 2>/dev/null || true
+        log "Crash Reports Cleared (/var/crash)"
+    fi
+
     log "Removing Orphaned Packages And Old Auto-Installed Kernels"
     sudo apt-get autoremove --purge -y 2>&1 | tee -a "$LOG_FILE" || warn "apt autoremove Failed"
+    mapfile -t rc_pkgs < <(dpkg-query -W -f='${db:Status-Abbrev}\t${binary:Package}\n' 2>/dev/null | awk '$1 == "rc" {print $2}')
+    if [ ${#rc_pkgs[@]} -gt 0 ]; then
+        log "Purging Residual Package Configs (${#rc_pkgs[@]}): ${rc_pkgs[*]}"
+        sudo apt-get purge -y '~c' 2>&1 | tee -a "$LOG_FILE" || warn "Residual Package Config Purge Failed"
+    else
+        log "No Residual Package Configs Found"
+    fi
+    unset rc_pkgs
     sudo apt-get autoclean 2>&1 | tee -a "$LOG_FILE" || warn "apt autoclean Failed"
     sudo apt-get clean 2>&1 | tee -a "$LOG_FILE" || warn "apt clean Failed"
 
     rm -rf "$HOME/.cache/thumbnails" "$HOME/.thumbnails" 2>/dev/null || true
     log "Thumbnail Caches Cleared"
 
+    if is_snap_active; then
+        if sudo snap set system refresh.retain=2 2>/dev/null; then
+            log "snapd refresh.retain Set To 2"
+        else
+            warn "Could Not Set snapd refresh.retain"
+        fi
+        snap_removed=0
+        while read -r snap_name snap_rev; do
+            if [ -z "$snap_name" ] || [ -z "$snap_rev" ]; then
+                continue
+            fi
+            log "Removing Disabled Snap Revision: $snap_name ($snap_rev)"
+            if sudo snap remove "$snap_name" --revision="$snap_rev" 2>&1 | tee -a "$LOG_FILE"; then
+                snap_removed=$((snap_removed + 1))
+            else
+                warn "Failed To Remove Snap Revision $snap_name ($snap_rev)"
+            fi
+        done < <(LC_ALL=C snap list --all 2>/dev/null | awk 'NR>1 && $NF ~ /(^|,)disabled(,|$)/ {print $1, $3}')
+        if [ "$snap_removed" -eq 0 ]; then
+            log "No Disabled Snap Revisions Found"
+        fi
+        if [ -d /var/lib/snapd/cache ]; then
+            sudo find /var/lib/snapd/cache -mindepth 1 -delete 2>/dev/null || true
+            log "Snap Cache Cleared"
+        fi
+        unset snap_removed snap_name snap_rev
+    fi
+
     if command -v flatpak >/dev/null 2>&1; then
-        flatpak uninstall --unused -y 2>&1 | tee -a "$LOG_FILE" || true
-        sudo flatpak uninstall --unused -y 2>&1 | tee -a "$LOG_FILE" || warn "Flatpak Unused Runtime Cleanup Failed"
+        flatpak uninstall --user --unused -y --noninteractive 2>&1 | tee -a "$LOG_FILE" || true
+        sudo flatpak uninstall --system --unused -y --noninteractive 2>&1 | tee -a "$LOG_FILE" || warn "Flatpak Unused Runtime Cleanup Failed"
+        if [ -d "$HOME/.var/app" ]; then
+            flatpak uninstall --delete-data -y --noninteractive 2>&1 | tee -a "$LOG_FILE" || true
+            find "$HOME/.var/app" -mindepth 2 -maxdepth 2 -type d -name cache -exec find {} -mindepth 1 -delete \; 2>/dev/null || true
+            log "Flatpak Residual Data And App Caches Cleared"
+        fi
+        if ! pgrep -x flatpak >/dev/null 2>&1 && compgen -G "/var/tmp/flatpak-cache-*" >/dev/null; then
+            sudo find /var/tmp -maxdepth 1 -type d -name 'flatpak-cache-*' -exec rm -rf {} + 2>/dev/null || true
+            log "Flatpak Staging Caches Cleared"
+        fi
     else
         log "Flatpak Not Installed - Skipping Unused Runtimes"
     fi
