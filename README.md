@@ -27,11 +27,9 @@ chmod +x debloat.sh
 - **Secure:** Updates, disables telemetry, and configures firewall
 - **Harden:** SSH and firewall hardening
 - **Encrypt:** DNS traffic encryption (DoT) for IPv4 and IPv6 with Quad9, Cloudflare, AdGuard, or NextDNS (builds a `revert-dns.sh` for you)
-- **Reclaim Disk Space:** Caps the journal, removes old auto-installed kernels and package caches, clears thumbnails, and removes unused Flatpak runtimes
+- **Reclaim Disk Space:** Caps `journald` and `coredumps`, clears crash reports, purges old auto-installed kernels, residual (`rc`) package configs, and package/thumbnail caches, cleans unused Flatpak runtimes/data/caches, and prunes disabled Snap revisions and cache if Snap is active
 - **Install:** Define a custom list of programs to be installed (`config.txt`)
 - **Automate:** Set `auto=true` in `config.txt` for unattended, fully automatic runs
-
-**Run As User, Not Root:** Run `./debloat.sh` as your normal user, so desktop dialogs (`zenity`), settings (`gsettings`), and home-directory paths keep working. GRUB, systemd, UFW, SSH, Bluetooth, DNS, TLP, journald, and zram configs are backed up (`*.bak*`) before modification.
 
 ## Configuration via `config.txt`
 
