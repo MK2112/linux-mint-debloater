@@ -72,7 +72,7 @@ dns/nextdns_id=
 ```
 
 - **`auto`:** Set to `true` for automated runs (no prompts, executing as specified in `config.txt`)
-- **`dns/provider`:** `quad9`, `cloudflare`, `adguard`, or `nextdns`. For NextDNS, set `dns/nextdns_id` to the profile ID
+- **`dns/provider`:** `quad9`, `cloudflare`, `adguard`, or `nextdns`<br>For NextDNS, set `dns/nextdns_id` to your profile ID
 
 ## Credits
 
