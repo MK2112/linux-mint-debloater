@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Linux Mint Debloater
-Comment=Debloat and optimize Linux Mint or Ubuntu
-Exec=/usr/bin/linux-mint-debloater
-Icon=system-software-install
-Terminal=true
-Categories=System;
-Keywords=debloat;optimize;mint;ubuntu;

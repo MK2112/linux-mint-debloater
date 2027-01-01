@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Linux Mint Debloater - Edit Config
-Comment=Edit Linux Mint Debloater configuration
-Exec=/usr/bin/linux-mint-debloater --edit-config
-Icon=accessories-text-editor
-Terminal=false
-Categories=System;
-Keywords=debloat;config;settings;mint;ubuntu;
