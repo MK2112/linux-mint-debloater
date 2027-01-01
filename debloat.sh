@@ -39,20 +39,6 @@ read_config() {
     grep "^$1=" "$CONFIG_FILE" 2>/dev/null | tail -n1 | cut -d'=' -f2- | tr -d '\r' | xargs 2>/dev/null
 }
 
-edit_config() {
-    if [ ! -f "$CONFIG_FILE" ]; then
-        zenity --error --title="Edit Configuration" --text="Configuration File Not Found:\n$CONFIG_FILE" --no-wrap 2>/dev/null || warn "Configuration File Not Found: $CONFIG_FILE"
-        return 1
-    fi
-
-    if command -v xdg-open >/dev/null 2>&1 && xdg-open "$CONFIG_FILE" >/dev/null 2>&1; then
-        return 0
-    fi
-
-    zenity --error --title="Edit Configuration" --text="Could Not Open A Text Editor.\nEdit This File Manually:\n$CONFIG_FILE" --no-wrap 2>/dev/null || printf 'Edit configuration: %s\n' "$CONFIG_FILE" >&2
-    return 1
-}
-
 DISTRO_ID=""
 DISTRO_LIKE=""
 DESKTOP_DE=""
@@ -242,53 +228,40 @@ else
 	log "Select Operations In The Dialog"
 	echo
 
-    while true; do
-        services_default=$(read_config "options/services_to_disable")
-        reclaim_details="Journals/dumps, kernels/rc, caches, Flatpak"
-        is_snap_active && reclaim_details="$reclaim_details, Snap"
-        choices=$(zenity --list --checklist \
-            --title="Linux Mint Debloater v$LOCAL_VERSION" \
-            --column="Run" --column="Operation" --column="Details" \
-            TRUE "Create Snapshot" "Timeshift backup (rollback point)" \
-            TRUE "Update System" "apt update + full upgrade" \
-            TRUE "Debloat System" "Purge listed apps + orphaned deps" \
-            FALSE "Remove Snap Packages" "Ubuntu: purge snapd + all snaps" \
-            FALSE "Portable Use Optimization" "TLP/powertop laptop power saving" \
-            FALSE "Tune Memory & Reduce Swappiness" "Keep apps in RAM (swappiness 15)" \
-            FALSE "Disable Flatpak" "Remove & wipe Flatpak (reversible)" \
-            TRUE "Optimize Boot Time" "1s GRUB menu, no splash" \
-            TRUE "Disable Online Accounts" "Remove GNOME account integration" \
-            TRUE "Disable Telemetry" "Firefox/Chromium/system reporters off" \
-            TRUE "Disable Update Ads" "Ubuntu ESM/apt/MOTD banners off" \
-            TRUE "Configure Firewall" "UFW deny incoming, allow outgoing" \
-            FALSE "Kernel-Level Network Hardening" "sysctl anti-spoof, SYN, redirects" \
-            FALSE "Harden SSH" "Keys only, port 22 to 2222" \
-            TRUE "Encrypt DNS" "DoT via systemd-resolved" \
-            FALSE "Install Programs" "Install custom tool list from config.txt" \
-            FALSE "Clean Old Kernels" "Purge old kernels (keep running + newest)" \
-            FALSE "Reclaim Disk Space" "$reclaim_details" \
-            FALSE "Clean PATH Duplicates" "Deduplicate the contents of PATH via .bashrc" \
-            FALSE "Disable Services" "Disable services you named in config.txt" \
-            FALSE "Reboot" "Restart after operations conclude" \
-            --extra-button="Edit Config" \
-            --separator="|" \
-            --height=600 --width=620)
-        dialog_rc=$?
+    services_default=$(read_config "options/services_to_disable")
+    reclaim_details="Journals/dumps, autoremove/rc, caches, Flatpak"
+    is_snap_active && reclaim_details="$reclaim_details, Snap"
+    choices=$(zenity --list --checklist \
+        --title="Linux Mint Debloater v$LOCAL_VERSION" \
+        --column="Run" --column="Operation" --column="Details" \
+        TRUE "Create Snapshot" "Timeshift backup (rollback point)" \
+        TRUE "Update System" "apt update + full upgrade" \
+        TRUE "Debloat System" "Purge listed apps + orphaned deps" \
+        FALSE "Remove Snap Packages" "Ubuntu: purge snapd + all snaps" \
+        FALSE "Portable Use Optimization" "TLP/powertop laptop power saving" \
+        FALSE "Tune Memory & Reduce Swappiness" "Keep apps in RAM (swappiness 15)" \
+        FALSE "Disable Flatpak" "Remove & wipe Flatpak (reversible)" \
+        TRUE "Optimize Boot Time" "1s GRUB menu, no splash" \
+        TRUE "Disable Online Accounts" "Remove GNOME account integration" \
+        TRUE "Disable Telemetry" "Firefox/Chromium/system reporters off" \
+        TRUE "Disable Update Ads" "Ubuntu ESM/apt/MOTD banners off" \
+        TRUE "Configure Firewall" "UFW deny incoming, allow outgoing" \
+        FALSE "Kernel-Level Network Hardening" "sysctl anti-spoof, SYN, redirects" \
+        FALSE "Harden SSH" "Keys only, port 22 to 2222" \
+        TRUE "Encrypt DNS" "DoT via systemd-resolved" \
+        FALSE "Install Programs" "Install custom tool list from config.txt" \
+        FALSE "Clean Old Kernels" "Purge old kernels (keep running + newest)" \
+        FALSE "Reclaim Disk Space" "$reclaim_details" \
+        FALSE "Clean PATH Duplicates" "Deduplicate the contents of PATH via .bashrc" \
+        FALSE "Disable Services" "Disable services you named in config.txt" \
+        FALSE "Reboot" "Restart after operations conclude" \
+        --separator="|" \
+        --height=600 --width=620)
 
-        if [ "$choices" = "Edit Config" ] || [ "$dialog_rc" -eq 127 ]; then
-            edit_config
-            continue
-        fi
-
-        if [ "$dialog_rc" -ne 0 ]; then
-            warn "User Cancelled - Exiting..."
-            exit 0
-        fi
-
-        break
-    done
-
-    unset dialog_rc
+    if [ $? -ne 0 ]; then
+        warn "User Cancelled - Exiting..."
+        exit 0
+    fi
 
     create_snapshot="false"
     debloat="false"
@@ -782,7 +755,11 @@ fi
 # Disable Online Accounts Integration
 if [ "$disable_online_accounts" = "true" ]; then
     log "Disabling GNOME Online Accounts And Related Integration"
-    sudo apt purge -y gnome-online-accounts gnome-control-center-data
+    if is_mint && [[ "$DESKTOP_DE" == *"cinnamon"* ]]; then
+        sudo apt purge -y gnome-online-accounts gnome-control-center-data
+    else
+        sudo apt purge -y gnome-online-accounts
+    fi
     autostart_dir="/etc/xdg/autostart"
     if [ -f "$autostart_dir/gnome-online-accounts-panel.desktop" ]; then
         sudo rm "$autostart_dir/gnome-online-accounts-panel.desktop"
@@ -1399,7 +1376,7 @@ if [ "$install_programs" = "true" ]; then
 		fi
 		for tool in $(printf '%s\n' "${!tools[@]}" | sort); do
 			echo "Installing $tool..."
-			if sudo ${tools[$tool]}; then
+			if sudo bash -c "${tools[$tool]}"; then
 				success "Installed $tool"
 				echo
 			else
@@ -1579,7 +1556,31 @@ EOF
         flatpak uninstall --user --unused -y --noninteractive 2>&1 | tee -a "$LOG_FILE" || true
         sudo flatpak uninstall --system --unused -y --noninteractive 2>&1 | tee -a "$LOG_FILE" || warn "Flatpak Unused Runtime Cleanup Failed"
         if [ -d "$HOME/.var/app" ]; then
-            flatpak uninstall --delete-data -y --noninteractive 2>&1 | tee -a "$LOG_FILE" || true
+            flatpak_data_cleaned="false"
+            if [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] || [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
+                if flatpak uninstall --delete-data -y --noninteractive 2>&1 | tee -a "$LOG_FILE"; then
+                    flatpak_data_cleaned="true"
+                fi
+            fi
+            if [ "$flatpak_data_cleaned" = "false" ]; then
+                mapfile -t installed_flatpaks < <(flatpak list --app --columns=application 2>/dev/null)
+                for app_dir in "$HOME/.var/app"/*; do
+                    [ -d "$app_dir" ] || continue
+                    app_id="$(basename "$app_dir")"
+                    app_installed="false"
+                    for installed_id in "${installed_flatpaks[@]}"; do
+                        if [ "$installed_id" = "$app_id" ]; then
+                            app_installed="true"
+                            break
+                        fi
+                    done
+                    if [ "$app_installed" = "false" ]; then
+                        rm -rf "$app_dir" 2>/dev/null || true
+                    fi
+                done
+                unset installed_flatpaks app_dir app_id app_installed installed_id
+            fi
+            unset flatpak_data_cleaned
             find "$HOME/.var/app" -mindepth 2 -maxdepth 2 -type d -name cache -exec find {} -mindepth 1 -delete \; 2>/dev/null || true
             log "Flatpak Residual Data And App Caches Cleared"
         fi
