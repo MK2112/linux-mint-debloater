@@ -1,2 +1,3 @@
 debloat.log
 revert-dns.sh
+dist/
