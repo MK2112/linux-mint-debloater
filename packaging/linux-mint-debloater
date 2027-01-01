@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/linux-mint-debloater"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/linux-mint-debloater"
+
+mkdir -p "$CONFIG_DIR" "$STATE_DIR"
+
+if [ ! -f "$CONFIG_DIR/config.txt" ]; then
+    cp /usr/share/linux-mint-debloater/config.txt "$CONFIG_DIR/config.txt"
+fi
+
+export DEBLOAT_CONFIG_FILE="$CONFIG_DIR/config.txt"
+export DEBLOAT_LOG_FILE="$STATE_DIR/debloat.log"
+export DEBLOAT_REVERT_DNS="$STATE_DIR/revert-dns.sh"
+export DEBLOAT_NO_SELF_UPDATE=1
+
+/usr/lib/linux-mint-debloater/update-check.sh || true
+
+exec /usr/lib/linux-mint-debloater/debloat.sh "$@"

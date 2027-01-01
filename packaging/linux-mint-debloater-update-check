@@ -1,0 +1,33 @@
+#!/bin/sh
+set -eu
+
+REPO_URL="https://raw.githubusercontent.com/MK2112/linux-mint-debloater/main/debloat.sh"
+INSTALLED_SCRIPT="/usr/lib/linux-mint-debloater/debloat.sh"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/linux-mint-debloater"
+STAMP_FILE="$STATE_DIR/.last-update-check"
+
+mkdir -p "$STATE_DIR"
+
+if [ -f "$STAMP_FILE" ]; then
+    last_check="$(stat -c %Y "$STAMP_FILE" 2>/dev/null || echo 0)"
+    now="$(date +%s)"
+    if [ "$((now - last_check))" -lt 86400 ]; then
+        exit 0
+    fi
+fi
+touch "$STAMP_FILE"
+
+local_version="$(grep '^# Version:' "$INSTALLED_SCRIPT" 2>/dev/null | head -n1 | awk '{print $3}' || true)"
+remote_version="$(curl -fsSL --connect-timeout 3 --max-time 5 "$REPO_URL" 2>/dev/null | grep '^# Version:' | head -n1 | awk '{print $3}' || true)"
+
+if [ -z "$local_version" ] || [ -z "$remote_version" ]; then
+    exit 0
+fi
+
+if [ "$local_version" != "$remote_version" ] && [ "$(printf '%s\n' "$local_version" "$remote_version" | sort -V | head -n1)" != "$remote_version" ]; then
+    message="A new version of Linux Mint Debloater is available.\n\nInstalled: $local_version\nAvailable: $remote_version\n\nUpdate by installing the latest .deb package from the project's GitHub Actions build."
+    if command -v zenity >/dev/null 2>&1 && zenity --info --title="Update Available" --text="$message" --width=480 --no-wrap 2>/dev/null; then
+        exit 0
+    fi
+    printf '%s\n' "Linux Mint Debloater update available: installed $local_version, available $remote_version."
+fi
