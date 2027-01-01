@@ -38,6 +38,7 @@ install -m 0755 "$ROOT_DIR/debloat.sh" "$PKG_ROOT/usr/lib/$PACKAGE/debloat.sh"
 install -m 0755 "$ROOT_DIR/packaging/$PACKAGE-update-check" "$PKG_ROOT/usr/lib/$PACKAGE/update-check.sh"
 install -m 0644 "$ROOT_DIR/config.txt" "$PKG_ROOT/usr/share/$PACKAGE/config.txt"
 install -m 0644 "$ROOT_DIR/packaging/$PACKAGE.desktop" "$PKG_ROOT/usr/share/applications/$PACKAGE.desktop"
+install -m 0644 "$ROOT_DIR/packaging/$PACKAGE-config.desktop" "$PKG_ROOT/usr/share/applications/$PACKAGE-config.desktop"
 
 INSTALLED_SIZE="$(du -sk "$PKG_ROOT" | cut -f1)"
 
@@ -47,7 +48,7 @@ Version: $DEB_VERSION
 Section: admin
 Priority: optional
 Architecture: $ARCH
-Depends: bash, sudo, zenity, curl
+Depends: bash, sudo, zenity, curl, xdg-utils
 Installed-Size: $INSTALLED_SIZE
 Maintainer: MK2112 <MK2112@users.noreply.github.com>
 Homepage: https://github.com/MK2112/linux-mint-debloater
