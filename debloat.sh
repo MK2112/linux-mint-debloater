@@ -11,6 +11,7 @@ CYAN="\033[1;36m"
 RESET="\033[0m"
 
 REPO_URL="https://raw.githubusercontent.com/MK2112/linux-mint-debloater/main/debloat.sh"
+REPO_CONFIG_URL="https://raw.githubusercontent.com/MK2112/linux-mint-debloater/main/config.txt"
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
 CONFIG_FILE="${DEBLOAT_CONFIG_FILE:-$SCRIPT_DIR/config.txt}"
@@ -36,6 +37,20 @@ is_true() {
 
 read_config() {
     grep "^$1=" "$CONFIG_FILE" 2>/dev/null | tail -n1 | cut -d'=' -f2- | tr -d '\r' | xargs 2>/dev/null
+}
+
+edit_config() {
+    if [ ! -f "$CONFIG_FILE" ]; then
+        zenity --error --title="Edit Configuration" --text="Configuration File Not Found:\n$CONFIG_FILE" --no-wrap 2>/dev/null || warn "Configuration File Not Found: $CONFIG_FILE"
+        return 1
+    fi
+
+    if command -v xdg-open >/dev/null 2>&1 && xdg-open "$CONFIG_FILE" >/dev/null 2>&1; then
+        return 0
+    fi
+
+    zenity --error --title="Edit Configuration" --text="Could Not Open A Text Editor.\nEdit This File Manually:\n$CONFIG_FILE" --no-wrap 2>/dev/null || printf 'Edit configuration: %s\n' "$CONFIG_FILE" >&2
+    return 1
 }
 
 DISTRO_ID=""
@@ -108,7 +123,7 @@ if [ -n "$REMOTE_VERSION" ] && [ "$(printf '%s\n' "$LOCAL_VERSION" "$REMOTE_VERS
     if ! command -v zenity >/dev/null 2>&1; then
         log "zenity Missing - Skipping Interactive Update Prompt"
     else
-        zenity --question --title="Update Available" --text="A New Version ($REMOTE_VERSION) Is Available.\nUpdate Now?" --no-wrap
+        zenity --question --title="Update Available" --text="A New Version ($REMOTE_VERSION) Is Available.\nUpdate Script And Config Now?\nYour Existing Config Will Be Backed Up First.\nAn Updated Config May Require Re-Configuration." --no-wrap
         if [ $? -eq 0 ]; then
             TMP_UPDATE="$(mktemp /tmp/debloat-mint.sh.update.XXXXXX)"
             if curl -fsSL "$REPO_URL" -o "$TMP_UPDATE"; then
@@ -116,8 +131,57 @@ if [ -n "$REMOTE_VERSION" ] && [ "$(printf '%s\n' "$LOCAL_VERSION" "$REMOTE_VERS
                     cp "$0" "$0.bak"
                     mv "$TMP_UPDATE" "$0"
                     chmod +x "$0"
+
+                    CONFIG_UPDATE_MSG=""
+                    TMP_CONFIG="$(mktemp /tmp/debloat-mint.config.update.XXXXXX)"
+                    if curl -fsSL "$REPO_CONFIG_URL" -o "$TMP_CONFIG"; then
+                        if [ -s "$TMP_CONFIG" ] && grep -q '^auto=' "$TMP_CONFIG"; then
+                            if [ -f "$CONFIG_FILE" ]; then
+                                if cmp -s "$TMP_CONFIG" "$CONFIG_FILE"; then
+                                    log "Config Already Up To Date"
+                                else
+                                    CONFIG_BACKUP="${CONFIG_FILE}.bak.$(date +%F-%H%M%S)"
+                                    if cp -p "$CONFIG_FILE" "$CONFIG_BACKUP"; then
+                                        log "Config Backed Up To $CONFIG_BACKUP"
+                                        if cat "$TMP_CONFIG" > "$CONFIG_FILE"; then
+                                            log "Config Updated"
+                                            CONFIG_UPDATE_MSG="Config Updated. Previous Config Backed Up To:\n$CONFIG_BACKUP"
+                                        else
+                                            warn "Could Not Write Updated Config"
+                                            cp -p "$CONFIG_BACKUP" "$CONFIG_FILE" 2>/dev/null || true
+                                            CONFIG_UPDATE_MSG="Config Update Failed. Previous Config Backed Up To:\n$CONFIG_BACKUP"
+                                        fi
+                                    else
+                                        warn "Could Not Back Up Config - Skipping Config Update"
+                                        CONFIG_UPDATE_MSG="Config Could Not Be Updated (Backup Failed)"
+                                    fi
+                                fi
+                            else
+                                mkdir -p "$(dirname "$CONFIG_FILE")" 2>/dev/null || true
+                                if cat "$TMP_CONFIG" > "$CONFIG_FILE"; then
+                                    log "Config Created At $CONFIG_FILE"
+                                    CONFIG_UPDATE_MSG="Config Created At:\n$CONFIG_FILE"
+                                else
+                                    warn "Could Not Create Config At $CONFIG_FILE"
+                                    CONFIG_UPDATE_MSG="Config Could Not Be Created"
+                                fi
+                            fi
+                        else
+                            log "Config Update Failed: Downloaded File Is Not A Valid Config"
+                            CONFIG_UPDATE_MSG="Config Update Failed (Invalid Download)"
+                        fi
+                    else
+                        log "Config Update Failed: Could Not Download New Config"
+                        CONFIG_UPDATE_MSG="Config Update Failed (Could Not Download)"
+                    fi
+                    rm -f "$TMP_CONFIG"
+
+                    UPDATE_TEXT="Script Updated To $REMOTE_VERSION. Please Re-Run The Script"
+                    if [ -n "$CONFIG_UPDATE_MSG" ]; then
+                        UPDATE_TEXT="$UPDATE_TEXT\n\n$CONFIG_UPDATE_MSG"
+                    fi
                     log "Script Updated To Version $REMOTE_VERSION. Please Re-Run"
-                    zenity --info --title="Updated" --text="Script Updated To $REMOTE_VERSION. Please Re-Run The Script" --no-wrap
+                    zenity --info --title="Updated" --text="$UPDATE_TEXT" --no-wrap
                     exit 0
                 else
                     log "Update Failed: Downloaded File Is Not A Valid Script"
@@ -178,40 +242,53 @@ else
 	log "Select Operations In The Dialog"
 	echo
 
-    services_default=$(read_config "options/services_to_disable")
-    reclaim_details="Journals/dumps, kernels/rc, caches, Flatpak"
-    is_snap_active && reclaim_details="$reclaim_details, Snap"
-    choices=$(zenity --list --checklist \
-        --title="Linux Mint Debloater v$LOCAL_VERSION" \
-        --column="Run" --column="Operation" --column="Details" \
-        TRUE "Create Snapshot" "Timeshift backup (rollback point)" \
-        TRUE "Update System" "apt update + full upgrade" \
-        TRUE "Debloat System" "Purge listed apps + orphaned deps" \
-        FALSE "Remove Snap Packages" "Ubuntu: purge snapd + all snaps" \
-        FALSE "Portable Use Optimization" "TLP/powertop laptop power saving" \
-        FALSE "Tune Memory & Reduce Swappiness" "Keep apps in RAM (swappiness 15)" \
-        FALSE "Disable Flatpak" "Remove & wipe Flatpak (reversible)" \
-        TRUE "Optimize Boot Time" "1s GRUB menu, no splash" \
-        TRUE "Disable Online Accounts" "Remove GNOME account integration" \
-        TRUE "Disable Telemetry" "Firefox/Chromium/system reporters off" \
-        TRUE "Disable Update Ads" "Ubuntu ESM/apt/MOTD banners off" \
-        TRUE "Configure Firewall" "UFW deny incoming, allow outgoing" \
-        FALSE "Kernel-Level Network Hardening" "sysctl anti-spoof, SYN, redirects" \
-        FALSE "Harden SSH" "Keys only, port 22 to 2222" \
-        TRUE "Encrypt DNS" "DoT via systemd-resolved" \
-        FALSE "Install Programs" "Install custom tool list from config.txt" \
-        FALSE "Clean Old Kernels" "Purge old kernels (keep running + newest)" \
-        FALSE "Reclaim Disk Space" "$reclaim_details" \
-        FALSE "Clean PATH Duplicates" "Deduplicate the contents of PATH via .bashrc" \
-        FALSE "Disable Services" "Disable services you named in config.txt" \
-        FALSE "Reboot" "Restart after operations conclude" \
-        --separator="|" \
-        --height=600 --width=620)
+    while true; do
+        services_default=$(read_config "options/services_to_disable")
+        reclaim_details="Journals/dumps, kernels/rc, caches, Flatpak"
+        is_snap_active && reclaim_details="$reclaim_details, Snap"
+        choices=$(zenity --list --checklist \
+            --title="Linux Mint Debloater v$LOCAL_VERSION" \
+            --column="Run" --column="Operation" --column="Details" \
+            TRUE "Create Snapshot" "Timeshift backup (rollback point)" \
+            TRUE "Update System" "apt update + full upgrade" \
+            TRUE "Debloat System" "Purge listed apps + orphaned deps" \
+            FALSE "Remove Snap Packages" "Ubuntu: purge snapd + all snaps" \
+            FALSE "Portable Use Optimization" "TLP/powertop laptop power saving" \
+            FALSE "Tune Memory & Reduce Swappiness" "Keep apps in RAM (swappiness 15)" \
+            FALSE "Disable Flatpak" "Remove & wipe Flatpak (reversible)" \
+            TRUE "Optimize Boot Time" "1s GRUB menu, no splash" \
+            TRUE "Disable Online Accounts" "Remove GNOME account integration" \
+            TRUE "Disable Telemetry" "Firefox/Chromium/system reporters off" \
+            TRUE "Disable Update Ads" "Ubuntu ESM/apt/MOTD banners off" \
+            TRUE "Configure Firewall" "UFW deny incoming, allow outgoing" \
+            FALSE "Kernel-Level Network Hardening" "sysctl anti-spoof, SYN, redirects" \
+            FALSE "Harden SSH" "Keys only, port 22 to 2222" \
+            TRUE "Encrypt DNS" "DoT via systemd-resolved" \
+            FALSE "Install Programs" "Install custom tool list from config.txt" \
+            FALSE "Clean Old Kernels" "Purge old kernels (keep running + newest)" \
+            FALSE "Reclaim Disk Space" "$reclaim_details" \
+            FALSE "Clean PATH Duplicates" "Deduplicate the contents of PATH via .bashrc" \
+            FALSE "Disable Services" "Disable services you named in config.txt" \
+            FALSE "Reboot" "Restart after operations conclude" \
+            --extra-button="Edit Config" \
+            --separator="|" \
+            --height=600 --width=620)
+        dialog_rc=$?
 
-    if [ $? -ne 0 ]; then
-        warn "User Cancelled - Exiting..."
-        exit 0
-    fi
+        if [ "$choices" = "Edit Config" ] || [ "$dialog_rc" -eq 127 ]; then
+            edit_config
+            continue
+        fi
+
+        if [ "$dialog_rc" -ne 0 ]; then
+            warn "User Cancelled - Exiting..."
+            exit 0
+        fi
+
+        break
+    done
+
+    unset dialog_rc
 
     create_snapshot="false"
     debloat="false"
