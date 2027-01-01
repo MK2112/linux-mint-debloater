@@ -28,6 +28,7 @@ chmod +x debloat.sh
 - **Harden:** SSH and firewall hardening
 - **Encrypt:** DNS traffic encryption (DoT) for IPv4 and IPv6 with Quad9, Cloudflare, AdGuard, or NextDNS (builds a `revert-dns.sh` for you)
 - **Reclaim Disk Space:** Caps `journald` and `coredumps`, clears crash reports, purges old auto-installed kernels, residual (`rc`) package configs, and package/thumbnail caches, cleans unused Flatpak runtimes/data/caches, and prunes disabled Snap revisions and cache if Snap is active
+- **Clean Old Kernels:** Purges old installed kernel packages while keeping the running kernel and the newest `kernels/keep` kernels
 - **Install:** Define a custom list of programs to be installed (`config.txt`)
 - **Automate:** Set `auto=true` in `config.txt` for unattended, fully automatic runs
 
@@ -57,6 +58,7 @@ options/harden_net=false
 options/harden_ssh=false
 options/encrypt_dns=false
 options/install_programs=false
+options/cleanup_kernels=false
 options/reclaim_disk=false
 options/reboot_system=false
 options/remove_duplicates_path=false
@@ -69,10 +71,13 @@ install/tools=GParted=apt install -y gparted;Htop=apt install -y htop
 
 dns/provider=quad9
 dns/nextdns_id=
+
+kernels/keep=2
 ```
 
 - **`auto`:** Set to `true` for automated runs (no prompts, executing as specified in `config.txt`)
 - **`dns/provider`:** `quad9`, `cloudflare`, `adguard`, or `nextdns`<br>For NextDNS, set `dns/nextdns_id` to your profile ID
+- **`kernels/keep`:** Number of newest installed kernels to keep alongside the running kernel
 
 ## Credits
 

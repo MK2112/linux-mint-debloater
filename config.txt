@@ -17,6 +17,7 @@ options/harden_net=false
 options/harden_ssh=false
 options/encrypt_dns=false
 options/install_programs=false
+options/cleanup_kernels=false
 options/reclaim_disk=false
 options/reboot_system=false
 options/remove_duplicates_path=false
@@ -29,6 +30,9 @@ debloat/packages_mint=mintwelcome pix xreader
 # These programs get installed when selecting the "Install Programs" menu option: Name=command, separated by ';'
 install/tools=GParted=apt install -y gparted;Htop=apt install -y htop;Screenfetch=apt install -y screenfetch;Git=apt install -y git;Git-LFS=apt install -y git-lfs;VLC=apt install -y vlc;Flameshot=apt install -y flameshot;PDFArranger=apt install -y pdfarranger;OneDrive=apt install -y onedrive;OBS=apt install -y obs-studio;Audacity=apt install -y audacity;Brasero=apt install -y brasero;Kid3=apt install -y kid3;Pinta=apt install -y pinta;Remmina=apt install -y remmina;NumLockX=apt install -y numlockx
 
-# Encrypt DNS: quad9, cloudflare, adguard or nextdns (NextDNS needs its profile ID)
+# Encrypt DNS: quad9, cloudflare, adguard, nextdns (NextDNS needs profile ID)
 dns/provider=quad9
 dns/nextdns_id=
+
+# Old kernel cleanup keeps running kernel and this many newest installed kernels:
+kernels/keep=2

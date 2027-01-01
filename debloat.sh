@@ -1,5 +1,5 @@
 #!/bin/bash
-# Version: 1.0.9
+# Version: 1.1.0
 
 set -o pipefail
 
@@ -159,12 +159,13 @@ if is_true "$auto_mode"; then
 	harden_ssh=$(read_config "options/harden_ssh")
 	encrypt_dns=$(read_config "options/encrypt_dns")
 	install_programs=$(read_config "options/install_programs")
+	cleanup_kernels=$(read_config "options/cleanup_kernels")
 	reclaim_disk=$(read_config "options/reclaim_disk")
 	reboot_system=$(read_config "options/reboot_system")
 	remove_duplicates_path=$(read_config "options/remove_duplicates_path")
 	services_to_disable=$(read_config "options/services_to_disable")
 
-    for flg in create_snapshot debloat remove_snap portable_use tune_memory disable_flatpak optimize_boot disable_online_accounts disable_telemetry disable_update_ads configure_firewall harden_net harden_ssh encrypt_dns update_system install_programs reclaim_disk reboot_system remove_duplicates_path; do
+    for flg in create_snapshot debloat remove_snap portable_use tune_memory disable_flatpak optimize_boot disable_online_accounts disable_telemetry disable_update_ads configure_firewall harden_net harden_ssh encrypt_dns update_system install_programs cleanup_kernels reclaim_disk reboot_system remove_duplicates_path; do
         if is_true "${!flg}"; then
             printf -v "$flg" '%s' "true"
         else
@@ -199,6 +200,7 @@ else
         FALSE "Harden SSH" "Keys only, port 22 to 2222" \
         TRUE "Encrypt DNS" "DoT via systemd-resolved" \
         FALSE "Install Programs" "Install custom tool list from config.txt" \
+        FALSE "Clean Old Kernels" "Purge old kernels (keep running + newest)" \
         FALSE "Reclaim Disk Space" "$reclaim_details" \
         FALSE "Clean PATH Duplicates" "Deduplicate the contents of PATH via .bashrc" \
         FALSE "Disable Services" "Disable services you named in config.txt" \
@@ -227,6 +229,7 @@ else
     encrypt_dns="false"
     update_system="false"
     install_programs="false"
+    cleanup_kernels="false"
     reclaim_disk="false"
     remove_duplicates_path="false"
     reboot_system="false"
@@ -248,6 +251,7 @@ else
     [[ "$choices" == *"Harden SSH"* ]]                      && harden_ssh="true"
     [[ "$choices" == *"Encrypt DNS"* ]]                     && encrypt_dns="true"
     [[ "$choices" == *"Install Programs"* ]]                && install_programs="true"
+    [[ "$choices" == *"Clean Old Kernels"* ]]               && cleanup_kernels="true"
     [[ "$choices" == *"Reclaim Disk Space"* ]]              && reclaim_disk="true"
     [[ "$choices" == *"Clean PATH Duplicates"* ]]           && remove_duplicates_path="true"
     [[ "$choices" == *"Disable Services"* ]]                && services_to_disable="$(zenity --entry --title="Disable Services" --text="Comma-separated service names (e.g. bluetooth,cups):" --entry-text="$services_default" 2>/dev/null)"
@@ -1331,6 +1335,89 @@ else
 	warn "Skipped Program Installations"
 fi
 
+# Clean Old Kernels
+if [ "$cleanup_kernels" = "true" ]; then
+    log "Checking For Old Kernels"
+    keep_kernels="$(read_config "kernels/keep")"
+    if ! [[ "$keep_kernels" =~ ^[0-9]+$ ]] || [ "$keep_kernels" -lt 1 ]; then
+        keep_kernels=2
+    fi
+
+    mapfile -t kernel_abis < <(
+        dpkg-query -W -f='${db:Status-Abbrev}\t${binary:Package}\n' 2>/dev/null \
+            | awk -F '\t' '$1 ~ /^ii/ && $2 ~ /^linux-image-(unsigned-)?[0-9]+\.[0-9]+\.[0-9]+-[0-9]+-/ {print $2}' \
+            | sed -E 's/^linux-image-(unsigned-)?([0-9]+\.[0-9]+\.[0-9]+-[0-9]+)-.*/\2/' \
+            | sort -Vu
+    )
+
+    declare -A keep_kernel_abi=()
+    abi_count=${#kernel_abis[@]}
+    if [ "$abi_count" -gt 0 ]; then
+        start=$((abi_count - keep_kernels))
+        [ "$start" -lt 0 ] && start=0
+        for ((i = start; i < abi_count; i++)); do
+            keep_kernel_abi["${kernel_abis[$i]}"]=yes
+        done
+    fi
+
+    running_kernel="$(uname -r)"
+    if [[ "$running_kernel" =~ ^([0-9]+\.[0-9]+\.[0-9]+-[0-9]+) ]]; then
+        keep_kernel_abi["${BASH_REMATCH[1]}"]=yes
+    fi
+
+    old_kernel_abis=()
+    for abi in "${kernel_abis[@]}"; do
+        if [ -z "${keep_kernel_abi[$abi]:-}" ]; then
+            old_kernel_abis+=("$abi")
+        fi
+    done
+
+    old_kernel_pkgs=()
+    if [ ${#old_kernel_abis[@]} -gt 0 ]; then
+        mapfile -t installed_pkgs < <(dpkg-query -W -f='${db:Status-Abbrev}\t${binary:Package}\n' 2>/dev/null | awk -F '\t' '$1 ~ /^ii/ {print $2}')
+        for old_abi in "${old_kernel_abis[@]}"; do
+            old_abi_re="${old_abi//./\\.}"
+            for pkg in "${installed_pkgs[@]}"; do
+                if [[ "$pkg" =~ ^linux-(image|headers|modules|restricted-modules|objects|signatures|tools|cloud-tools|kbuild)-.*${old_abi_re}(-|$) ]]; then
+                    old_kernel_pkgs+=("$pkg")
+                fi
+            done
+        done
+    fi
+
+    if [ ${#old_kernel_pkgs[@]} -eq 0 ]; then
+        log "No Old Kernel Packages Found (Keeping Running Kernel And Newest $keep_kernels)"
+    else
+        log "Old Kernel Packages Found: ${old_kernel_pkgs[*]}"
+        remove_old_kernels="false"
+        if [ "$auto_mode" = "true" ]; then
+            remove_old_kernels="true"
+            log "Auto Mode: Removing Old Kernel Packages Without Prompt"
+        else
+            zenity --question --title="Old Kernel Packages" --text="Old Kernel Packages Detected:\n${old_kernel_pkgs[*]}\n\nThe Running Kernel And Newest $keep_kernels Kernels Will Be Kept.\n\nRemove These Packages Now?" --width=560
+            if [ $? -eq 0 ]; then
+                remove_old_kernels="true"
+            fi
+        fi
+        if [ "$remove_old_kernels" = "true" ]; then
+            log "Removing Old Kernel Packages: ${old_kernel_pkgs[*]}"
+            sudo apt-get purge -y "${old_kernel_pkgs[@]}" 2>&1 | tee -a "$LOG_FILE"
+            if [ "${PIPESTATUS[0]}" -eq 0 ]; then
+                sudo update-grub 2>&1 | tee -a "$LOG_FILE" || warn "update-grub Failed After Kernel Removal"
+                success "Removed Old Kernel Packages"
+            else
+                warn "Failed To Remove Old Kernel Packages"
+            fi
+        else
+            warn "User Chose Not To Remove Old Kernel Packages"
+        fi
+        unset remove_old_kernels
+    fi
+    unset keep_kernels kernel_abis keep_kernel_abi abi_count start i running_kernel old_kernel_abis old_kernel_pkgs installed_pkgs old_abi old_abi_re pkg abi
+else
+    warn "Skipped Old Kernel Cleanup"
+fi
+
 # Reclaim Disk Space
 if [ "$reclaim_disk" = "true" ]; then
     log "Reclaiming Disk Space"
@@ -1367,7 +1454,7 @@ EOF
         log "Crash Reports Cleared (/var/crash)"
     fi
 
-    log "Removing Orphaned Packages And Old Auto-Installed Kernels"
+    log "Removing Orphaned Packages"
     sudo apt-get autoremove --purge -y 2>&1 | tee -a "$LOG_FILE" || warn "apt autoremove Failed"
     mapfile -t rc_pkgs < <(dpkg-query -W -f='${db:Status-Abbrev}\t${binary:Package}\n' 2>/dev/null | awk '$1 == "rc" {print $2}')
     if [ ${#rc_pkgs[@]} -gt 0 ]; then
